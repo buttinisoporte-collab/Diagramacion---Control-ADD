@@ -6,7 +6,6 @@ import {
   UploadCloud, 
   CheckCircle2, 
   AlertTriangle, 
-  Sun, 
   History,
   FileText,
   Archive,
@@ -35,7 +34,6 @@ export default function GestionRRHHVacaciones() {
     if (!supabase) return;
 
     try {
-      // Cargamos todas las solicitudes para poder cruzar los históricos (alternancia)
       const { data, error } = await supabase
         .from('vacaciones_solicitudes')
         .select('*')
@@ -119,7 +117,6 @@ export default function GestionRRHHVacaciones() {
       window.print();
     }, 500);
 
-    // Si aún no estaba impreso, lo pasamos a ese estado
     if (sol.estado === 'Aprobado_Sector' || sol.estado === 'Aprobado_Empleado') {
       try {
         if (supabase) {
@@ -146,7 +143,6 @@ export default function GestionRRHHVacaciones() {
       let archivoUrl = 'fisico_archivado_localmente';
 
       if (supabase) {
-        // Intentamos subir el archivo al bucket "documentos_rrhh"
         const fileExt = archivoEscaneado.name.split('.').pop();
         const fileName = `vacaciones_${modalArchivar.sol.legajo}_${Date.now()}.${fileExt}`;
         
@@ -156,7 +152,6 @@ export default function GestionRRHHVacaciones() {
           
         if (uploadError) {
           console.warn('Advertencia de Storage (Asegúrate de crear el bucket "documentos_rrhh"):', uploadError.message);
-          // Si el bucket no existe, guardamos un string indicativo para no bloquear el flujo de la app
           archivoUrl = 'Sin_Bucket_Configurado_En_Supabase';
         } else if (uploadData) {
           const { data: publicUrlData } = supabase.storage
@@ -186,7 +181,6 @@ export default function GestionRRHHVacaciones() {
     }
   };
 
-  // RRHH solo gestiona las que ya pasaron la aprobación de jefatura/empleado
   const solicitudesRRHH = solicitudes.filter(s => 
     ['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado'].includes(s.estado)
   );
@@ -230,7 +224,157 @@ export default function GestionRRHHVacaciones() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-       {/* MODAL REVISIÓN DE OBSERVACIONES Y LOGS DE JEFATURA */}
+                    {solicitudesRRHH.map(sol => {
+                      const { tieneAlerta: alertaAlternancia, registroPrevio } = obtenerInfoAlternancia(sol);
+                      const infoJefe = obtenerAutorizacionesJefatura(sol);
+                      const esPeriodoVerano = sol.es_verano || getTemporadasVerano(sol.fecha_inicio, sol.fecha_fin).length > 0;
+
+                      return (
+                        <tr key={sol.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-3">
+                            <span className="font-bold text-slate-800 block">{sol.apellido_nombre}</span>
+                            <span className="text-[10px] text-slate-400 font-mono block">Leg: {sol.legajo} | {sol.sector}</span>
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-slate-700">
+                            {formatFecha(sol.fecha_inicio)} al {formatFecha(sol.fecha_fin)}
+                          </td>
+                          <td className="px-4 py-3 text-center font-black text-slate-800">
+                            {sol.cantidad_dias}
+                          </td>
+                          <td className="px-4 py-3 max-w-xs">
+                            <div className="flex flex-col gap-1.5 items-start">
+                              {alertaAlternancia ? (
+                                <>
+                                  {infoJefe.autorizadoVerano || infoJefe.observacionPrincipal ? (
+                                    <span className="inline-flex items-center gap-1 text-[10px] bg-amber-50 text-amber-800 font-bold px-2 py-0.5 rounded border border-amber-300">
+                                      <ShieldCheck className="w-3 h-3 text-emerald-600" /> Verano Consecutivo — Destrabado por Jefatura
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[10px] bg-red-50 text-red-700 font-bold px-2 py-0.5 rounded border border-red-200" title="Tuvo vacaciones de verano en el período anterior. Regla de alternancia incumplida.">
+                                      <AlertTriangle className="w-3 h-3" /> Verano Consecutivo (Sin obs. Jefe)
+                                    </span>
+                                  )}
+
+                                  {infoJefe.observacionPrincipal && (
+                                    <div className="bg-slate-50 border border-slate-200 rounded p-2 text-[10px] text-slate-700 w-full">
+                                      <span className="font-bold text-slate-900 block">
+                                        Obs. {infoJefe.usuarioAutorizo || 'Jefe de Sector'}:
+                                      </span>
+                                      <span className="italic">"{infoJefe.observacionPrincipal}"</span>
+                                    </div>
+                                  )}
+                                </>
+                              ) : esPeriodoVerano ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded border border-emerald-200">
+                                  <CheckCircle2 className="w-3 h-3" /> Alternancia OK
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 text-[10px]">No aplica (Fuera de Temp.)</span>
+                              )}
+
+                              {(infoJefe.todosLosLogs.length > 0 || registroPrevio) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setModalLogs({ isOpen: true, sol })}
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" /> Ver historial / observaciones ({infoJefe.todosLosLogs.length})
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              sol.estado === 'Impreso' ? 'bg-amber-100 text-amber-800' :
+                              sol.estado === 'Archivado' ? 'bg-emerald-100 text-emerald-800' :
+                              'bg-blue-100 text-blue-800'
+                            }`}>
+                              {sol.estado.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <div className="flex items-center justify-center gap-2">
+                              <button
+                                onClick={() => handleImprimir(sol)}
+                                className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
+                                title="Imprimir Planilla Oficial"
+                              >
+                                <Printer className="w-3.5 h-3.5" /> Planilla
+                              </button>
+                              
+                              <button
+                                onClick={() => handleArchivarClick(sol)}
+                                disabled={sol.estado === 'Archivado'}
+                                className={`px-3 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors ${
+                                  sol.estado === 'Archivado' 
+                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
+                                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white border border-emerald-200'
+                                }`}
+                                title="Confirmar recepción física firmada"
+                              >
+                                <Archive className="w-3.5 h-3.5" /> Archivar
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* MODAL ARCHIVAR CON ADJUNTO */}
+      {modalArchivar.isOpen && modalArchivar.sol && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+              <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                <Archive className="w-5 h-5 text-emerald-600" /> Archivar Planilla Firmada
+              </h3>
+              <button onClick={() => setModalArchivar({isOpen: false, sol: null})} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={ejecutarArchivar} className="p-5 space-y-4">
+              <div className="bg-emerald-50 border border-emerald-100 p-3 rounded-lg text-xs text-emerald-800">
+                Se archivará la solicitud de <strong>{modalArchivar.sol.apellido_nombre}</strong>. Por favor, adjunte el documento físico escaneado (PDF o Imagen) debidamente firmado por ambas partes.
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-2">Documento Escaneado *</label>
+                <input 
+                  type="file" 
+                  accept="application/pdf, image/jpeg, image/png"
+                  onChange={(e) => setArchivoEscaneado(e.target.files ? e.target.files[0] : null)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none file:mr-4 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
+                  required
+                />
+              </div>
+              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100 mt-4">
+                <button 
+                  type="button"
+                  onClick={() => setModalArchivar({isOpen: false, sol: null})}
+                  className="px-4 py-2 bg-white border border-slate-200 text-slate-700 font-bold text-xs rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  type="submit"
+                  disabled={isUploading || !archivoEscaneado}
+                  className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-lg hover:bg-emerald-700 flex items-center gap-2 disabled:opacity-50 shadow-sm transition-colors cursor-pointer"
+                >
+                  <UploadCloud className="w-4 h-4" /> {isUploading ? 'Subiendo...' : 'Subir y Archivar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL REVISIÓN DE OBSERVACIONES Y LOGS DE JEFATURA */}
       {modalLogs.isOpen && modalLogs.sol && (() => {
         const { tieneAlerta, registroPrevio } = obtenerInfoAlternancia(modalLogs.sol);
         const infoJefe = obtenerAutorizacionesJefatura(modalLogs.sol);
@@ -379,155 +523,6 @@ export default function GestionRRHHVacaciones() {
                     </div>
                   );
                 })()}
-              </div>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              sol.estado === 'Impreso' ? 'bg-amber-100 text-amber-800' :
-                              sol.estado === 'Archivado' ? 'bg-emerald-100 text-emerald-800' :
-                              'bg-blue-100 text-blue-800'
-                            }`}>
-                              {sol.estado.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <div className="flex items-center justify-center gap-2">
-                              <button
-                                onClick={() => handleImprimir(sol)}
-                                className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
-                                title="Imprimir Planilla Oficial"
-                              >
-                                <Printer className="w-3.5 h-3.5" /> Planilla
-                              </button>
-                              
-                              <button
-                                onClick={() => handleArchivarClick(sol)}
-                                disabled={sol.estado === 'Archivado'}
-                                className={`px-3 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors ${
-                                  sol.estado === 'Archivado' 
-                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
-                                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white border border-emerald-200'
-                                }`}
-                                title="Confirmar recepción física firmada"
-                              >
-                                <Archive className="w-3.5 h-3.5" /> Archivar
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-// REEMPLAZAR POR (Incluyendo la Zona de impresión):
-      {/* MODAL ARCHIVAR CON ADJUNTO */}
-      {modalArchivar.isOpen && modalArchivar.sol && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
-              <h3 className="font-bold text-slate-800 flex items-center gap-2">
-                <Archive className="w-5 h-5 text-emerald-600" /> Archivar Planilla Firmada
-              </h3>
-              <button onClick={() => setModalArchivar({isOpen: false, sol: null})} className="text-slate-400 hover:text-slate-600 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={ejecutarArchivar} className="p-5 space-y-4">
-              <div className="bg-emerald-50 border border-emerald-100 p-3 rounded-lg text-xs text-emerald-800">
-                Se archivará la solicitud de <strong>{modalArchivar.sol.apellido_nombre}</strong>. Por favor, adjunte el documento físico escaneado (PDF o Imagen) debidamente firmado por ambas partes.
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-2">Documento Escaneado *</label>
-                <input 
-                  type="file" 
-                  accept="application/pdf, image/jpeg, image/png"
-                  onChange={(e) => setArchivoEscaneado(e.target.files ? e.target.files[0] : null)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none file:mr-4 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
-                  required
-                />
-              </div>
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100 mt-4">
-                <button 
-                  type="button"
-                  onClick={() => setModalArchivar({isOpen: false, sol: null})}
-                  className="px-4 py-2 bg-white border border-slate-200 text-slate-700 font-bold text-xs rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button 
-                  type="submit"
-                  disabled={isUploading || !archivoEscaneado}
-                  className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-lg hover:bg-emerald-700 flex items-center gap-2 disabled:opacity-50 shadow-sm transition-colors cursor-pointer"
-                >
-                  <UploadCloud className="w-4 h-4" /> {isUploading ? 'Subiendo...' : 'Subir y Archivar'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      // REEMPLAZAR POR:
-      {/* ZONA DE IMPRESIÓN (Visible solo al imprimir, estilo formal para legajo) */}
-      <div id="zona-impresion" className="hidden print:flex absolute left-0 top-0 bg-white text-black w-full h-full z-[99999] m-0 p-0">
-        <style>{`
-          @media print {
-            @page { size: A4 portrait; margin: 12mm; }
-            body * { visibility: hidden; }
-            #zona-impresion, #zona-impresion * { visibility: visible; }
-            #zona-impresion {
-              position: absolute;
-              left: 0;
-              top: 0;
-              width: 100vw;
-              height: 100vh;
-              background-color: white !important;
-              padding: 0 !important;
-              margin: 0 !important;
-            }
-          }
-        `}</style>
-
-        {imprimirData && (
-          <div className="border-2 border-black p-6 sm:p-10 flex flex-col w-full h-full box-border justify-between">
-            <div>
-              <div className="flex items-start justify-between border-b-2 border-black pb-4 mb-6">
-                <div>
-                  <h1 className="text-3xl font-black italic tracking-tighter">A. Buttini</h1>
-                  <p className="text-[10px] font-bold uppercase tracking-widest mt-1">Empresa e Hijos S.R.L.</p>
-                </div>
-                <div className="text-right">
-                  <h2 className="text-xl font-bold uppercase">Planilla Anual de Vacaciones</h2>
-                  <p className="text-sm font-medium mt-1">Cód: I-xxxxx Rev.0</p>
-                </div>
-              </div>
-
-              <p className="text-sm mb-6 text-justify">
-                En cumplimiento con la legislación laboral vigente y el instructivo organizacional de vacaciones, se extiende el presente documento para formalizar el período de descanso anual remunerado.
-              </p>
-
-              <div className="border border-black p-5 mb-6 space-y-4">
-                <h3 className="font-bold border-b border-black pb-2 uppercase text-sm">1. Datos del Colaborador</h3>
-                <div className="grid grid-cols-2 gap-4 text-sm mt-3">
-                  <div><span className="font-bold">Nombre y Apellido:</span> {imprimirData.apellido_nombre}</div>
-                  <div><span className="font-bold">Legajo N°:</span> {imprimirData.legajo}</div>
-                  <div><span className="font-bold">Sector:</span> {imprimirData.sector}</div>
-                  <div><span className="font-bold">Fecha de Emisión:</span> {new Date().toLocaleDateString('es-AR')}</div>
-                </div>
-              </div>
-
-              <div className="border border-black p-5 mb-6 space-y-4">
-                <h3 className="font-bold border-b border-black pb-2 uppercase text-sm">2. Detalle del Período Asignado</h3>
-                <div className="grid grid-cols-2 gap-4 text-sm mt-3">
-                  <div><span className="font-bold">Fecha de Inicio:</span> {new Date(imprimirData.fecha_inicio).toLocaleDateString('es-AR')}</div>
-                  <div><span className="font-bold">Fecha de Finalización:</span> {new Date(imprimirData.fecha_fin).toLocaleDateString('es-AR')}</div>
-                  <div><span className="font-bold">Días Otorgados:</span> {imprimirData.cantidad_dias} días corridos</div>
-                  <div><span className="font-bold">ID Transacción:</span> {imprimirData.id.split('-')[0]}</div>
-                </div>
               </div>
 
               <div className="text-sm text-justify">

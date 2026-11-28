@@ -69,7 +69,7 @@ export default function TrazabilidadModal({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-sm font-bold text-slate-800">
                       {colaborador.fecha_ingreso ? formatFecha(colaborador.fecha_ingreso) : 'No cargada'}
-                    </span>
+              </span>
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                 objeto.estado === 'Encontrado' ? 'bg-blue-100 text-blue-800' :
                 objeto.estado === 'Enviado' ? 'bg-amber-100 text-amber-800' :
