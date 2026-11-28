@@ -223,26 +223,67 @@ export default function MisVacaciones() {
     return totalDias;
   };
 
+   const formatFecha = (fechaStr: string | null | undefined): string => {
+    if (!fechaStr) return '-';
+    const parts = fechaStr.split('T')[0].split('-');
+    if (parts.length !== 3) return fechaStr;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  };
+
+  const getTemporadasVerano = (inicio: string, fin: string): number[] => {
+    if (!inicio || !fin) return [];
+    const start = new Date(inicio + 'T12:00:00');
+    const end = new Date(fin + 'T12:00:00');
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return [];
+
+    const temporadas = new Set<number>();
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      const m = cursor.getMonth() + 1;
+      const y = cursor.getFullYear();
+      if (m === 12) temporadas.add(y);
+      else if (m === 1 || m === 2) temporadas.add(y - 1);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return Array.from(temporadas);
+  };
+
   const calcularDiasRango = (inicio: string, fin: string): number => {
     if (!inicio || !fin) return 0;
-    const start = new Date(inicio);
-    const end = new Date(fin);
+    const start = new Date(inicio + 'T12:00:00');
+    const end = new Date(fin + 'T12:00:00');
     const diffTime = end.getTime() - start.getTime();
     if (diffTime < 0) return 0;
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    return Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1;
   };
 
   const analizarFechas = (inicio: string, fin: string) => {
     const dias = calcularDiasRango(inicio, fin);
-    if (!inicio || !fin) return { dias: 0, esVerano: false, esInvierno: false, reqExcepcion: false };
+    if (!inicio || !fin || dias <= 0) return { dias: 0, esVerano: false, esInvierno: false, reqExcepcion: false, veranoConsecutivo: false };
     
-    const startM = new Date(inicio).getMonth() + 1;
-    const endM = new Date(fin).getMonth() + 1;
-    const esVerano = [12, 1, 2].includes(startM) || [12, 1, 2].includes(endM);
-    const esInvierno = startM === 7 || endM === 7;
+    const tempsVerano = getTemporadasVerano(inicio, fin);
+    const esVerano = tempsVerano.length > 0;
+
+    let esInvierno = false;
+    const cursor = new Date(inicio + 'T12:00:00');
+    const end = new Date(fin + 'T12:00:00');
+    while (cursor <= end) {
+      if (cursor.getMonth() + 1 === 7) {
+        esInvierno = true;
+        break;
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
     const reqExcepcion = dias > 0 && dias < 7;
 
-    return { dias, esVerano, esInvierno, reqExcepcion };
+    const veranoConsecutivo = esVerano && solicitudes.some(s => {
+      if (!['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado'].includes(s.estado)) return false;
+      const prevTemps = getTemporadasVerano(s.fecha_inicio, s.fecha_fin);
+      return tempsVerano.some(tActual => prevTemps.includes(tActual - 1));
+    });
+
+    return { dias, esVerano, esInvierno, reqExcepcion, veranoConsecutivo };
   };
 
   const diasConsumidos = solicitudes
@@ -373,7 +414,7 @@ export default function MisVacaciones() {
         fecha: new Date().toISOString(),
         usuario: user?.nombre_apellido,
         accion: 'Edición del Colaborador',
-        detalle: `El colaborador modificó/propuso las fechas a: ${new Date(editInicio).toLocaleDateString('es-AR')} al ${new Date(editFin).toLocaleDateString('es-AR')}. Pasa a revisión de Jefatura.`
+        detalle: `El colaborador modificó/propuso las fechas a: ${formatFecha(editInicio)} al ${formatFecha(editFin)}. Pasa a revisión de Jefatura.`
       };
 
       if (supabase) {
@@ -546,6 +587,13 @@ export default function MisVacaciones() {
                             <Sun className="w-3 h-3" /> Período de Verano
                           </div>
                         )}
+
+                        {datosNuevaSol.veranoConsecutivo && (
+                          <div className="text-[10px] text-red-700 bg-red-50 border border-red-200 p-2 rounded flex items-start gap-1 font-bold">
+                            <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                            <span>Ya gozó vacaciones en el verano anterior. No corresponde otro verano consecutivo salvo autorización expresa de su Jefe de Sector.</span>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -591,7 +639,7 @@ export default function MisVacaciones() {
                             return (
                             <tr key={sol.id} className="hover:bg-slate-50">
                               <td className="px-4 py-3 font-semibold text-slate-700">
-                                {new Date(sol.fecha_inicio).toLocaleDateString('es-AR')} al {new Date(sol.fecha_fin).toLocaleDateString('es-AR')}
+                                {formatFecha(sol.fecha_inicio)} al {formatFecha(sol.fecha_fin)}
                               </td>
                               <td className="px-4 py-3 text-center font-bold text-slate-800">
                                 {sol.cantidad_dias}

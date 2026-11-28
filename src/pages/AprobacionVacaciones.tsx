@@ -13,6 +13,8 @@ import {
   Sun,
   Snowflake,
   ShieldAlert,
+  ShieldCheck,
+  MessageSquare,
   X,
   Save,
   Trash2
@@ -39,12 +41,24 @@ interface CupoConfig {
   cupo_maximo: number;
 }
 
+interface ModalAutorizarState {
+  isOpen: boolean;
+  sol: Solicitud | null;
+  veranoConsecutivo: boolean;
+  registroPrevioVerano: Solicitud | null;
+  excedeCupo: boolean;
+  simultaneos: number;
+  maxCupo: number;
+  menor7Dias: boolean;
+}
+
 export default function AprobacionVacaciones() {
   const { user } = useAuth();
   
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [cupos, setCupos] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+  const [miSectorUsuario, setMiSectorUsuario] = useState<string>('');
   const [sectorFiltro, setSectorFiltro] = useState<string>('Todos');
   const [sectoresDisponibles, setSectoresDisponibles] = useState<string[]>([]);
   
@@ -53,11 +67,51 @@ export default function AprobacionVacaciones() {
   const [nuevaInicio, setNuevaInicio] = useState('');
   const [nuevaFin, setNuevaFin] = useState('');
 
+  // Estado para Modal de Autorización Expresa (Verano consecutivo / Excepciones / Cupo)
+  const [modalAutorizar, setModalAutorizar] = useState<ModalAutorizarState>({
+    isOpen: false,
+    sol: null,
+    veranoConsecutivo: false,
+    registroPrevioVerano: null,
+    excedeCupo: false,
+    simultaneos: 0,
+    maxCupo: 1,
+    menor7Dias: false
+  });
+  const [autorizacionExpresa, setAutorizacionExpresa] = useState(false);
+  const [observacionAutorizacion, setObservacionAutorizacion] = useState('');
+
   const [mensaje, setMensaje] = useState<{type: 'success' | 'error', text: string} | null>(null);
 
   useEffect(() => {
     cargarDatos();
   }, [user]);
+
+  const formatFecha = (fechaStr: string | null | undefined): string => {
+    if (!fechaStr) return '-';
+    const parts = fechaStr.split('T')[0].split('-');
+    if (parts.length !== 3) return fechaStr;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  };
+
+  // Devuelve el año de inicio de la temporada estival (Dic-Feb). Ej: Dic 2025, Ene 2026, Feb 2026 => 2025 (Verano 2025/2026)
+  const getTemporadasVerano = (inicio: string, fin: string): number[] => {
+    if (!inicio || !fin) return [];
+    const start = new Date(inicio + 'T12:00:00');
+    const end = new Date(fin + 'T12:00:00');
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return [];
+
+    const temporadas = new Set<number>();
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      const m = cursor.getMonth() + 1;
+      const y = cursor.getFullYear();
+      if (m === 12) temporadas.add(y);
+      else if (m === 1 || m === 2) temporadas.add(y - 1);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return Array.from(temporadas);
+  };
 
   const cargarDatos = async () => {
     if (!user || !supabase) return;
@@ -70,14 +124,17 @@ export default function AprobacionVacaciones() {
         const { data: colabData } = await supabase
           .from('vw_personal_completo')
           .select('sector')
-          .or(`dni.eq.${user.dni},apellido_nombre.eq."${user.nombre_apellido}"`)
+          .eq('apellido_nombre', user.nombre_apellido)
           .limit(1)
           .maybeSingle();
         
         if (colabData) {
           miSector = colabData.sector;
+          setMiSectorUsuario(miSector);
           setSectorFiltro(miSector);
         }
+      } else {
+        setMiSectorUsuario('');
       }
 
       // 2. Cargar configuración de cupos
@@ -93,17 +150,13 @@ export default function AprobacionVacaciones() {
       setCupos(cuposMap);
       setSectoresDisponibles(sectores);
 
-      // 3. Cargar solicitudes
-      let query = supabase.from('vacaciones_solicitudes').select('*').order('created_at', { ascending: false });
-      
-      // Si no es admin y tiene un sector, forzamos el filtro a su sector
-      if (miSector) {
-        query = query.eq('sector', miSector);
-      }
+      // 3. Cargar todas las solicitudes (para validar correctamente historial de verano aunque haya cambio de sector)
+      const { data: solData, error } = await supabase
+        .from('vacaciones_solicitudes')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-      const { data: solData, error } = await query;
       if (error) throw error;
-      
       setSolicitudes(solData || []);
     } catch (err) {
       console.error("Error al cargar datos:", err);
@@ -112,34 +165,60 @@ export default function AprobacionVacaciones() {
     }
   };
 
+  const verificarVeranoConsecutivo = (sol: Solicitud): { bloqueado: boolean; registroPrevio: Solicitud | null } => {
+    const tempsActual = getTemporadasVerano(sol.fecha_inicio, sol.fecha_fin);
+    if (tempsActual.length === 0 && !sol.es_verano) {
+      return { bloqueado: false, registroPrevio: null };
+    }
+
+    const registroPrevio = solicitudes.find(s => {
+      if (s.legajo !== sol.legajo || s.id === sol.id) return false;
+      if (!['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado'].includes(s.estado)) return false;
+
+      const tempsPrev = getTemporadasVerano(s.fecha_inicio, s.fecha_fin);
+      return tempsActual.some(tAct => tempsPrev.includes(tAct - 1));
+    }) || null;
+
+    return { bloqueado: Boolean(registroPrevio), registroPrevio };
+  };
+
   const calcularAusenciasSimultaneas = (sector: string, inicio: string, fin: string, currentId: string) => {
-    const start = new Date(inicio).getTime();
-    const end = new Date(fin).getTime();
+    const start = new Date(inicio + 'T12:00:00').getTime();
+    const end = new Date(fin + 'T12:00:00').getTime();
     
-    // Filtrar solicitudes APROBADAS que se superpongan
     const superpuestas = solicitudes.filter(s => 
       s.sector === sector && 
       s.id !== currentId &&
       ['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado'].includes(s.estado) &&
-      (new Date(s.fecha_inicio).getTime() <= end && new Date(s.fecha_fin).getTime() >= start)
+      (new Date(s.fecha_inicio + 'T12:00:00').getTime() <= end && new Date(s.fecha_fin + 'T12:00:00').getTime() >= start)
     );
 
     return superpuestas.length;
   };
 
-  const procesarAccion = async (sol: Solicitud, accion: 'Aprobado_Sector' | 'Rechazado' | 'Cancelado', justificacion: string = '') => {
+  const procesarAccion = async (
+    sol: Solicitud, 
+    accion: 'Aprobado_Sector' | 'Rechazado' | 'Cancelado', 
+    justificacion: string = '',
+    extraLogFields: Record<string, any> = {}
+  ) => {
     try {
       const logs = sol.logs_aprobacion || [];
       let labelAccion = '';
-      if (accion === 'Aprobado_Sector') labelAccion = 'Aprobación Jefatura';
+      if (accion === 'Aprobado_Sector') {
+        labelAccion = extraLogFields.autorizo_verano_consecutivo || extraLogFields.autorizo_menor_7_dias || extraLogFields.autorizo_exceso_cupo
+          ? 'Autorización Expresa Jefatura'
+          : 'Aprobación Jefatura';
+      }
       else if (accion === 'Rechazado') labelAccion = 'Rechazo';
       else labelAccion = 'Eliminación / Cancelación por Jefatura';
 
       const nuevoLog = {
         fecha: new Date().toISOString(),
-        usuario: user?.nombre_apellido,
+        usuario: user?.nombre_apellido || 'Jefatura',
         accion: labelAccion,
-        detalle: justificacion || 'Sin observaciones'
+        detalle: justificacion || 'Sin observaciones',
+        ...extraLogFields
       };
 
       if (supabase) {
@@ -164,30 +243,65 @@ export default function AprobacionVacaciones() {
   };
 
   const handleAprobar = (sol: Solicitud) => {
-    // 1. Validar Cupos
     const simultaneos = calcularAusenciasSimultaneas(sol.sector, sol.fecha_inicio, sol.fecha_fin, sol.id);
-    const cupoMaximo = cupos[sol.sector] || 1;
+    const maxCupo = cupos[sol.sector] || 1;
+    const excedeCupo = simultaneos >= maxCupo;
+    const menor7Dias = sol.requiere_excepcion || sol.cantidad_dias < 7;
+    const { bloqueado: veranoConsecutivo, registroPrevio } = verificarVeranoConsecutivo(sol);
 
-    if (simultaneos >= cupoMaximo) {
-      const confirmar = window.confirm(
-        `¡ATENCIÓN! Ya hay ${simultaneos} persona(s) de ${sol.sector} de vacaciones en esas fechas.\nEl cupo máximo es ${cupoMaximo}.\n\n¿Desea aprobarla de todos modos generando una excepción de cobertura?`
-      );
-      if (!confirmar) return;
+    // Si hay cualquier restricción (Verano consecutivo, <7 días o cupo excedido), abrimos modal obligatorio de autorización expresa
+    if (veranoConsecutivo || excedeCupo || menor7Dias) {
+      setAutorizacionExpresa(false);
+      setObservacionAutorizacion('');
+      setModalAutorizar({
+        isOpen: true,
+        sol,
+        veranoConsecutivo,
+        registroPrevioVerano: registroPrevio,
+        excedeCupo,
+        simultaneos,
+        maxCupo,
+        menor7Dias
+      });
+      return;
     }
 
-    // 2. Validar Excepción de 7 días
-    let justificacion = '';
-    if (sol.requiere_excepcion) {
-      const just = window.prompt("Esta solicitud es menor a 7 días. Requiere que justifique la aprobación excepcional:");
-      if (just === null) return; // Canceló
-      if (just.trim() === '') {
-        alert("Debe ingresar una justificación para la excepción.");
-        return;
+    procesarAccion(sol, 'Aprobado_Sector', 'Aprobación estándar de Jefatura.');
+  };
+
+  const handleConfirmarAutorizacionExpresa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalAutorizar.sol) return;
+    if (!autorizacionExpresa) {
+      alert('Debe marcar la casilla de autorización expresa para descartar las limitaciones.');
+      return;
+    }
+    if (!observacionAutorizacion.trim()) {
+      alert('Debe ingresar una observación obligatoria explicando el motivo de la autorización.');
+      return;
+    }
+
+    const reglas: string[] = [];
+    if (modalAutorizar.veranoConsecutivo) reglas.push('VERANO CONSECUTIVO');
+    if (modalAutorizar.menor7Dias) reglas.push('PERÍODO MENOR A 7 DÍAS');
+    if (modalAutorizar.excedeCupo) reglas.push('EXCESO DE CUPO OPERATIVO');
+
+    const obsLimpia = observacionAutorizacion.trim();
+    const detalleCompleto = `Regla(s) destrabada(s): ${reglas.join(', ')}. Observación Jefatura: ${obsLimpia}`;
+
+    await procesarAccion(
+      modalAutorizar.sol,
+      'Aprobado_Sector',
+      detalleCompleto,
+      {
+        autorizo_verano_consecutivo: modalAutorizar.veranoConsecutivo,
+        autorizo_menor_7_dias: modalAutorizar.menor7Dias,
+        autorizo_exceso_cupo: modalAutorizar.excedeCupo,
+        observacion: obsLimpia
       }
-      justificacion = `Excepción < 7 días autorizada: ${just}`;
-    }
+    );
 
-    procesarAccion(sol, 'Aprobado_Sector', justificacion);
+    setModalAutorizar(prev => ({ ...prev, isOpen: false, sol: null }));
   };
 
   const handleRechazar = (sol: Solicitud) => {
@@ -199,7 +313,6 @@ export default function AprobacionVacaciones() {
     const just = window.prompt(msg);
     if (just === null) return;
     
-    // Si ya estaba en circuito, usamos 'Cancelado' para ser semánticamente más correctos o 'Rechazado'
     procesarAccion(sol, 'Rechazado', just);
   };
 
@@ -209,20 +322,28 @@ export default function AprobacionVacaciones() {
 
     const sol = modalModificar.sol;
     
-    // Recalcular días y detectar verano/invierno para las nuevas fechas
-    const start = new Date(nuevaInicio);
-    const end = new Date(nuevaFin);
+    const start = new Date(nuevaInicio + 'T12:00:00');
+    const end = new Date(nuevaFin + 'T12:00:00');
     const diffTime = end.getTime() - start.getTime();
     if (diffTime < 0) {
       alert("La fecha de fin debe ser posterior a la de inicio.");
       return;
     }
-    const nuevosDias = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    const nuevosDias = Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1;
     
-    const startM = start.getMonth() + 1;
-    const endM = end.getMonth() + 1;
-    const esVerano = [12, 1, 2].includes(startM) || [12, 1, 2].includes(endM);
-    const esInvierno = startM === 7 || endM === 7;
+    const tempsVerano = getTemporadasVerano(nuevaInicio, nuevaFin);
+    const esVerano = tempsVerano.length > 0;
+
+    let esInvierno = false;
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      if (cursor.getMonth() + 1 === 7) {
+        esInvierno = true;
+        break;
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
     const requiereExcepcion = nuevosDias < 7;
 
     try {
@@ -233,7 +354,7 @@ export default function AprobacionVacaciones() {
         fecha: new Date().toISOString(),
         usuario: user?.nombre_apellido,
         accion: isReopening ? 'Reapertura y Modificación' : 'Modificación Fechas',
-        detalle: `Jefatura propone nuevas fechas: ${new Date(nuevaInicio).toLocaleDateString('es-AR')} al ${new Date(nuevaFin).toLocaleDateString('es-AR')} (${nuevosDias} días). Pendiente de aceptación por colaborador.`
+        detalle: `Jefatura propone nuevas fechas: ${formatFecha(nuevaInicio)} al ${formatFecha(nuevaFin)} (${nuevosDias} días). Pendiente de aceptación por colaborador.`
       };
 
       if (supabase) {
@@ -246,7 +367,7 @@ export default function AprobacionVacaciones() {
             es_verano: esVerano,
             es_invierno: esInvierno,
             requiere_excepcion: requiereExcepcion,
-            estado: 'Modificado', // Esto la devuelve al flujo del empleado
+            estado: 'Modificado',
             logs_aprobacion: [...logs, nuevoLog],
             updated_at: new Date().toISOString()
           })
@@ -264,7 +385,10 @@ export default function AprobacionVacaciones() {
     }
   };
 
-  const solicitudesFiltradas = solicitudes.filter(s => sectorFiltro === 'Todos' || s.sector === sectorFiltro);
+  const solicitudesFiltradas = solicitudes.filter(s => {
+    if (miSectorUsuario) return s.sector === miSectorUsuario;
+    return sectorFiltro === 'Todos' || s.sector === sectorFiltro;
+  });
 
   return (
     <div className="flex-1 bg-slate-50 flex flex-col h-full overflow-hidden">
@@ -294,7 +418,7 @@ export default function AprobacionVacaciones() {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-slate-800">Solicitudes del Equipo</h2>
-                <p className="text-xs text-slate-500">Gestione aprobaciones, modificaciones y cancelaciones</p>
+                <p className="text-xs text-slate-500">Gestione aprobaciones, alternancia estival, modificaciones y cancelaciones</p>
               </div>
             </div>
 
@@ -330,22 +454,21 @@ export default function AprobacionVacaciones() {
                       <th className="px-4 py-3">Colaborador</th>
                       <th className="px-4 py-3">Período Solicitado</th>
                       <th className="px-4 py-3 text-center">Días</th>
-                      <th className="px-4 py-3">Alertas y Tipo</th>
+                      <th className="px-4 py-3">Alertas y Reglas</th>
                       <th className="px-4 py-3">Estado</th>
                       <th className="px-4 py-3 text-center min-w-[140px]">Acciones Jefatura</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {solicitudesFiltradas.map(sol => {
-                      
-                      // Calculamos superposición dinámica para UI
                       const superpuestos = calcularAusenciasSimultaneas(sol.sector, sol.fecha_inicio, sol.fecha_fin, sol.id);
                       const maxCupo = cupos[sol.sector] || 1;
                       const alertaCupo = superpuestos >= maxCupo;
 
+                      const { bloqueado: veranoConsecutivo, registroPrevio } = verificarVeranoConsecutivo(sol);
+                      const logAutorizacion = (sol.logs_aprobacion || []).slice().reverse().find(l => l.observacion || l.autorizo_verano_consecutivo);
+
                       const isPending = sol.estado === 'Solicitado' || sol.estado === 'Modificado';
-                      
-                      // Validación de Solo Lectura (Si ya llegó a RRHH)
                       const isReadOnly = ['Impreso', 'Archivado', 'Liquidado', 'Rechazado', 'Cancelado'].includes(sol.estado);
 
                       return (
@@ -355,7 +478,7 @@ export default function AprobacionVacaciones() {
                             <span className="text-[10px] text-slate-400 font-mono block">Leg: {sol.legajo} | {sol.sector}</span>
                           </td>
                           <td className="px-4 py-3 font-semibold text-slate-700">
-                            {new Date(sol.fecha_inicio).toLocaleDateString('es-AR')} al {new Date(sol.fecha_fin).toLocaleDateString('es-AR')}
+                            {formatFecha(sol.fecha_inicio)} al {formatFecha(sol.fecha_fin)}
                           </td>
                           <td className="px-4 py-3 text-center">
                             <span className={`font-black text-sm ${sol.requiere_excepcion ? 'text-red-600' : 'text-slate-800'}`}>
@@ -364,8 +487,16 @@ export default function AprobacionVacaciones() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex flex-col gap-1 items-start">
-                              {sol.es_verano && (
+                              {(sol.es_verano || getTemporadasVerano(sol.fecha_inicio, sol.fecha_fin).length > 0) && (
                                 <span className="text-orange-600 flex items-center gap-1 font-bold text-[10px] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-100"><Sun className="w-3 h-3"/> Verano</span>
+                              )}
+                              {veranoConsecutivo && (
+                                <span
+                                  className="text-red-700 flex items-center gap-1 font-bold text-[10px] bg-red-50 px-1.5 py-0.5 rounded border border-red-200"
+                                  title={registroPrevio ? `Ya gozó verano del ${formatFecha(registroPrevio.fecha_inicio)} al ${formatFecha(registroPrevio.fecha_fin)}` : 'Ya gozó verano en el período anterior'}
+                                >
+                                  <ShieldAlert className="w-3 h-3 flex-shrink-0"/> Verano Consecutivo (Requiere Autorización)
+                                </span>
                               )}
                               {sol.es_invierno && (
                                 <span className="text-cyan-600 flex items-center gap-1 font-bold text-[10px] bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-100"><Snowflake className="w-3 h-3"/> Invierno</span>
@@ -375,6 +506,11 @@ export default function AprobacionVacaciones() {
                               )}
                               {alertaCupo && isPending && (
                                 <span className="text-amber-700 flex items-center gap-1 font-bold text-[10px] bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" title={`Cupo del sector excedido. Ya hay ${superpuestos} aprobados.`}><AlertTriangle className="w-3 h-3"/> Alerta Cupo ({superpuestos}/{maxCupo})</span>
+                              )}
+                              {logAutorizacion?.observacion && (
+                                <span className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded max-w-[260px]" title={logAutorizacion.observacion}>
+                                  <strong className="font-bold">Obs. Autorización:</strong> {logAutorizacion.observacion}
+                                </span>
                               )}
                             </div>
                           </td>
@@ -406,7 +542,7 @@ export default function AprobacionVacaciones() {
                                   <button
                                     onClick={() => handleAprobar(sol)}
                                     className="p-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 rounded-lg transition-colors"
-                                    title="Aprobar Solicitud"
+                                    title={veranoConsecutivo ? "Revisar restricción de verano y autorizar" : "Aprobar Solicitud"}
                                   >
                                     <CheckCircle className="w-4 h-4" />
                                   </button>
@@ -442,6 +578,107 @@ export default function AprobacionVacaciones() {
           </div>
         </div>
       </div>
+
+      {/* Modal Autorización Expresa de Jefatura */}
+      {modalAutorizar.isOpen && modalAutorizar.sol && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-red-100 bg-red-50 flex justify-between items-center">
+              <h3 className="font-bold text-red-800 flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-red-600" /> Autorización Expresa Requerida
+              </h3>
+              <button 
+                onClick={() => setModalAutorizar(prev => ({ ...prev, isOpen: false, sol: null }))}
+                className="text-red-400 hover:text-red-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmarAutorizacionExpresa} className="p-5 space-y-4">
+              <div className="text-xs text-slate-700">
+                <p>Colaborador: <strong className="text-slate-900">{modalAutorizar.sol.apellido_nombre}</strong> ({modalAutorizar.sol.sector})</p>
+                <p>Período solicitado: <strong>{formatFecha(modalAutorizar.sol.fecha_inicio)} al {formatFecha(modalAutorizar.sol.fecha_fin)}</strong> ({modalAutorizar.sol.cantidad_dias} días)</p>
+              </div>
+
+              <div className="space-y-2">
+                {modalAutorizar.veranoConsecutivo && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-800 space-y-1">
+                    <div className="font-black flex items-center gap-1.5">
+                      <Sun className="w-4 h-4 text-orange-600" /> Regla de Alternancia: Verano Consecutivo
+                    </div>
+                    <p>
+                      Este colaborador ya registra vacaciones en el verano anterior
+                      {modalAutorizar.registroPrevioVerano && (
+                        <> (<strong>{formatFecha(modalAutorizar.registroPrevioVerano.fecha_inicio)} al {formatFecha(modalAutorizar.registroPrevioVerano.fecha_fin)}</strong>)</>
+                      )}.
+                      Por normativa, no puede volver a tomar verano en el próximo período, salvo <strong>autorización expresa del Jefe de Sector</strong>.
+                    </p>
+                  </div>
+                )}
+
+                {modalAutorizar.menor7Dias && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
+                    <span className="font-bold block">Excepción de Fraccionamiento (&lt; 7 días):</span>
+                    El período solicitado es menor al mínimo legal de 7 días corridos.
+                  </div>
+                )}
+
+                {modalAutorizar.excedeCupo && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
+                    <span className="font-bold block">Exceso de Cupo Operativo:</span>
+                    Ya hay {modalAutorizar.simultaneos} persona(s) aprobada(s) en esas fechas (Cupo máximo configurado: {modalAutorizar.maxCupo}).
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autorizacionExpresa}
+                  onChange={(e) => setAutorizacionExpresa(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
+                  required
+                />
+                <span className="text-xs font-bold text-slate-800 leading-snug">
+                  Autorizo expresamente descartar las limitaciones señaladas para este período vacacional bajo mi responsabilidad como Jefe de Sector.
+                </span>
+              </label>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-blue-600" /> Observación / Justificación (Obligatoria para RRHH) *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={observacionAutorizacion}
+                  onChange={(e) => setObservacionAutorizacion(e.target.value)}
+                  placeholder="Explique por qué se destraba esta limitación. Esta observación se informará en Capital Humano (RRHH Vacaciones)..."
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
+                <button 
+                  type="button"
+                  onClick={() => setModalAutorizar(prev => ({ ...prev, isOpen: false, sol: null }))}
+                  className="px-4 py-2 bg-white border border-slate-200 text-slate-700 font-bold text-xs rounded-lg hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  type="submit"
+                  disabled={!autorizacionExpresa || !observacionAutorizacion.trim()}
+                  className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-lg hover:bg-emerald-700 flex items-center gap-2 shadow-sm disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-4 h-4" /> Autorizar y Aprobar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal Proponer Nuevas Fechas */}
       {modalModificar.isOpen && modalModificar.sol && (
