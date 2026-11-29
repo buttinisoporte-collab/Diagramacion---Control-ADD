@@ -52,7 +52,7 @@ export function getDefaultPermiso(rol: string, pantalla: string): boolean {
     return ['Mecanica Matutina', 'Diagramacion Lavadero', 'Control Mecanico', 'Reportes - Mecanica', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones', 'Aprobacion Vacaciones'].includes(pantalla);
   }
   if (rol === 'Lavadero') {
-    return ['Mis Vacaciones', 'Control Mecanico', 'Mis Controles', 'Reportes - Mecanica'].includes(pantalla);
+    return ['Mis Vacaciones', 'Control Limpieza', 'Control Mecanico', 'Mis Controles', 'Reportes - Mecanica'].includes(pantalla);
   }
   if (rol === 'Mecanico') {
     return ['Mecanica Matutina', 'Control Mecanico', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones'].includes(pantalla);

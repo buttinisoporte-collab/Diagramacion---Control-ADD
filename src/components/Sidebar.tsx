@@ -23,13 +23,15 @@ import {
   QrCode,
   PenTool,
   FileSpreadsheet,
-  Droplets
+  Droplets,
+  Sparkles
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSidebar } from '../context/SidebarContext';
 import { useAuth } from '../context/AuthContext';
 import { LogOut } from 'lucide-react';
+import { getActiveLavaderoShiftForUser } from '../lib/lavaderoService';
 
 
 export default function Sidebar() {
@@ -63,6 +65,21 @@ export default function Sidebar() {
   const isCompact = mode === 'compact';
 
   const location = useLocation();
+  const [isDiagramadoLavadero, setIsDiagramadoLavadero] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function checkLavaderoShift() {
+      if (!user) {
+        if (active) setIsDiagramadoLavadero(false);
+        return;
+      }
+      const res = await getActiveLavaderoShiftForUser(user);
+      if (active) setIsDiagramadoLavadero(res.isDiagramadoAhora);
+    }
+    checkLavaderoShift();
+    return () => { active = false; };
+  }, [user, location.pathname]);
 
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     operaciones: false,
@@ -278,6 +295,11 @@ export default function Sidebar() {
             {hasAccess('Diagramacion Lavadero') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/diagramacion-lavadero" className={getLinkClass("/diagramacion-lavadero")} title={isCompact ? "Diagramación Lavadero" : undefined}>
               <Droplets className="w-4 h-4 flex-shrink-0 text-cyan-400" />
               {!isCompact && <span className="text-sm font-medium truncate">Diagramación Lavadero</span>}
+            </NavLink>)}
+
+            {isDiagramadoLavadero && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/control-limpieza" className={getLinkClass("/control-limpieza")} title={isCompact ? "Control de Limpieza" : undefined}>
+              <Sparkles className="w-4 h-4 flex-shrink-0 text-cyan-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Control de Limpieza</span>}
             </NavLink>)}
 
             {hasAccess('Control Mecanico') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/control-mecanico" className={getLinkClass("/control-mecanico")} title={isCompact ? "Control Mecánico" : undefined}>
