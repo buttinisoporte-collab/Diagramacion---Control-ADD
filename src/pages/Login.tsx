@@ -21,10 +21,10 @@ export default function Login() {
       const { data, error: fetchError } = await supabase
         .from('usuarios')
         .select('*')
-        .eq('usuario', username)
+        .eq('usuario', username.trim())
         .eq('contrasena', password)
         .eq('estado', 'Activo')
-        .single();
+        .maybeSingle();
 
       if (fetchError || !data) {
         setError('Usuario o contraseña incorrectos.');
