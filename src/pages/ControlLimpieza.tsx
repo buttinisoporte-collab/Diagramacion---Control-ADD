@@ -198,7 +198,6 @@ export default function ControlLimpieza() {
         if (error) throw error;
       }
 
-      // Respaldo local
       try {
         const local = JSON.parse(localStorage.getItem('app_control_limpieza') || '[]');
         local.unshift({ ...payload, id: `local_${Date.now()}` });
@@ -214,7 +213,6 @@ export default function ControlLimpieza() {
         hora: horaEjecucion
       });
 
-      // Reset formulario para la siguiente unidad
       setSelectedUnidad(null);
       setInterior({});
       setFrente({});
@@ -230,7 +228,7 @@ export default function ControlLimpieza() {
 
   if (checkingShift) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-slate-50">
+      <div className="flex-1 flex items-center justify-center bg-slate-50 p-4">
         <p className="text-slate-500 font-bold text-sm animate-pulse">Verificando diagramación de Lavadero...</p>
       </div>
     );
@@ -239,13 +237,13 @@ export default function ControlLimpieza() {
   if (!isAllowed) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-slate-50 p-4">
-        <div className="bg-white p-6 md:p-8 rounded-xl shadow-lg text-center max-w-md w-full border border-slate-200 space-y-5">
+        <div className="bg-white p-6 rounded-xl shadow-lg text-center max-w-md w-full border border-slate-200 space-y-5">
           <div className="w-14 h-14 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto">
             <ShieldAlert className="w-7 h-7" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-slate-800 mb-2">Acceso Restringido</h2>
-            <p className="text-slate-600 text-sm leading-relaxed">
+            <h2 className="text-lg font-bold text-slate-800 mb-2">Acceso Restringido</h2>
+            <p className="text-slate-600 text-xs sm:text-sm leading-relaxed">
               La pantalla <strong>Control de Limpieza de Unidades</strong> solo está visible y habilitada para el personal diagramado en Lavadero en la fecha y turno actual.
             </p>
           </div>
@@ -276,28 +274,74 @@ export default function ControlLimpieza() {
     values: Record<string, Calificacion>,
     setValues: React.Dispatch<React.SetStateAction<Record<string, Calificacion>>>
   ) => (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-      <div className="p-4 md:p-5 border-b border-slate-100 flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-base font-bold text-slate-800 flex items-center gap-1">
-            {title} <span className="text-red-500 font-black">*</span>
+    <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden w-full">
+      <div className="p-3.5 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1">
+            <span className="truncate">{title}</span>
+            <span className="text-red-500 font-black">*</span>
           </h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Califique del 1 al 5, siendo 1 el de menor valor y 5 el de mayor valor de satisfacción
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">
+            Califique del 1 al 5 (1 menor valor, 5 mayor valor de satisfacción) o N/A
           </p>
         </div>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 whitespace-nowrap">
+        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 whitespace-nowrap flex-shrink-0">
           {items.filter((i) => values[i.key]).length} / {items.length}
         </span>
       </div>
 
-      <div className="p-3 md:p-5 overflow-x-auto">
-        <table className="w-full text-xs md:text-sm border-collapse min-w-[420px]">
+      {/* VISTA MÓVIL (< 640px): Sin scroll horizontal, todo visible en pantalla */}
+      <div className="sm:hidden divide-y divide-slate-100">
+        {items.map((item, idx) => {
+          const selected = values[item.key];
+          return (
+            <div
+              key={item.key}
+              className={`p-3 space-y-2 ${idx % 2 === 0 ? 'bg-slate-50/60' : 'bg-white'}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800 leading-tight">{item.label}</span>
+                {selected ? (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded bg-blue-100 text-blue-700 flex-shrink-0">
+                    {selected}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-medium text-slate-400 flex-shrink-0">Pendiente</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-6 gap-1.5 w-full">
+                {OPCIONES_ESCALA.map((op) => {
+                  const isChecked = selected === op;
+                  return (
+                    <button
+                      key={op}
+                      type="button"
+                      onClick={() => setValues((prev) => ({ ...prev, [item.key]: op }))}
+                      className={`h-9 rounded-lg border font-bold text-xs flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+                        isChecked
+                          ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                          : 'bg-white border-slate-300 text-slate-600 hover:border-blue-400'
+                      }`}
+                    >
+                      {op}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* VISTA TABLET / ESCRITORIO (>= 640px): Matriz de círculos */}
+      <div className="hidden sm:block p-4 md:p-5">
+        <table className="w-full text-xs md:text-sm border-collapse table-fixed">
           <thead>
             <tr className="text-slate-600 font-bold border-b border-slate-200">
-              <th className="text-left py-2.5 px-2 w-1/3">Ítem a controlar</th>
+              <th className="text-left py-2.5 px-2 w-[40%]">Ítem a controlar</th>
               {OPCIONES_ESCALA.map((op) => (
-                <th key={op} className="text-center py-2.5 px-1.5 w-12">
+                <th key={op} className="text-center py-2.5 px-1 w-[10%]">
                   {op}
                 </th>
               ))}
@@ -317,7 +361,7 @@ export default function ControlLimpieza() {
                           type="button"
                           onClick={() => setValues((prev) => ({ ...prev, [item.key]: op }))}
                           aria-label={`${item.label} calificación ${op}`}
-                          className={`w-7 h-7 md:w-8 md:h-8 rounded-full border-2 inline-flex items-center justify-center transition-all cursor-pointer ${
+                          className={`w-8 h-8 rounded-full border-2 inline-flex items-center justify-center transition-all cursor-pointer ${
                             isChecked
                               ? 'border-blue-600 bg-blue-600 text-white font-black shadow-sm scale-105'
                               : 'border-slate-300 bg-white text-slate-400 hover:border-blue-400'
@@ -338,51 +382,51 @@ export default function ControlLimpieza() {
   );
 
   return (
-    <div className="flex-1 bg-slate-50 flex flex-col h-full overflow-hidden">
-      <Header title="Control de Limpieza de Unidades" subtitle="Inspección de calidad interior y exterior de flota">
-        <span className="text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full">
-          {completedItems} / {totalItems} calificados
+    <div className="flex-1 bg-slate-50 flex flex-col h-full overflow-hidden w-full max-w-full">
+      <Header title="Control Limpieza" subtitle="Control de Limpieza de Unidades">
+        <span className="text-[11px] font-bold px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full whitespace-nowrap">
+          {completedItems} / {totalItems}
         </span>
       </Header>
 
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
-        <form onSubmit={handleSave} className="max-w-3xl mx-auto space-y-5 pb-12">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 lg:p-8 w-full">
+        <form onSubmit={handleSave} className="max-w-3xl mx-auto space-y-4 pb-24 sm:pb-12 w-full">
 
-          {/* Tarjeta de Cabecera: Colaborador, Fecha/Hora actual, Grupo, Turno y Unidad */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 md:p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-cyan-600" />
-                <h2 className="text-sm font-black text-slate-800 uppercase tracking-wide">
-                  Datos de Ejecución del Control
+          {/* Tarjeta de Cabecera compacta para móviles */}
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-600 flex-shrink-0" />
+                <h2 className="text-xs sm:text-sm font-black text-slate-800 uppercase tracking-wide truncate">
+                  Control de Limpieza de Unidades
                 </h2>
               </div>
               {!activeShift && user?.rol === 'Administrador' && (
-                <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                  Vista Administrador
+                <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded flex-shrink-0">
+                  Admin
                 </span>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              <div className="sm:col-span-2 md:col-span-1">
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Colaborador Lavadero</label>
-                <div className="bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="col-span-2 sm:col-span-1">
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Colaborador</label>
+                <div className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2 text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
                   <User className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
                   <span className="truncate">{user?.nombre_apellido}</span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fecha (Solo hoy)</label>
-                <div className="bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-700">
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fecha (Hoy)</label>
+                <div className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2 text-xs font-mono font-bold text-slate-700 text-center sm:text-left">
                   {formatFechaAR(fechaHoy)}
                 </div>
               </div>
 
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Hora Actual</label>
-                <div className="bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-700">
+                <div className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2 text-xs font-mono font-bold text-slate-700 text-center sm:text-left">
                   {horaActual} hs
                 </div>
               </div>
@@ -390,14 +434,14 @@ export default function ControlLimpieza() {
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Grupo</label>
                 {activeShift ? (
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs font-black text-blue-800">
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-2 text-xs font-black text-blue-800 truncate">
                     {activeShift.grupo}
                   </div>
                 ) : (
                   <select
                     value={adminGrupo}
                     onChange={(e) => setAdminGrupo(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-bold"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs font-bold"
                   >
                     <option value="GRUPO ROJO">GRUPO ROJO</option>
                     <option value="GRUPO AMARILLO">GRUPO AMARILLO</option>
@@ -410,24 +454,24 @@ export default function ControlLimpieza() {
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Turno</label>
                 {activeShift ? (
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs font-bold text-blue-800">
-                    {activeShift.turno} ({activeShift.hora_inicio} - {activeShift.hora_fin})
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-2 text-xs font-bold text-blue-800 truncate">
+                    {activeShift.turno} ({activeShift.hora_inicio}-{activeShift.hora_fin})
                   </div>
                 ) : (
                   <select
                     value={adminTurno}
                     onChange={(e) => setAdminTurno(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-bold"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs font-bold"
                   >
-                    <option value="Mañana">Mañana (06:00 - 14:00)</option>
-                    <option value="Tarde">Tarde (14:00 - 22:00)</option>
-                    <option value="Noche">Noche (22:00 - 06:00)</option>
+                    <option value="Mañana">Mañana (06:00-14:00)</option>
+                    <option value="Tarde">Tarde (14:00-22:00)</option>
+                    <option value="Noche">Noche (22:00-06:00)</option>
                     <option value="Full">Full</option>
                   </select>
                 )}
               </div>
 
-              <div>
+              <div className="col-span-2 sm:col-span-1">
                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1 flex items-center gap-1">
                   <Bus className="w-3 h-3 text-blue-600" /> Unidad / Interno *
                 </label>
@@ -436,9 +480,11 @@ export default function ControlLimpieza() {
                   onChange={(val) => setSelectedUnidad(val)}
                   options={flotaOptions}
                   placeholder="Seleccionar unidad..."
+                  menuPortalTarget={document.body}
                   className="text-xs font-bold"
                   styles={{
-                    control: (base) => ({ ...base, minHeight: '36px', borderRadius: '0.5rem' })
+                    control: (base) => ({ ...base, minHeight: '36px', borderRadius: '0.5rem' }),
+                    menuPortal: (base) => ({ ...base, zIndex: 9999 })
                   }}
                 />
               </div>
@@ -455,19 +501,19 @@ export default function ControlLimpieza() {
           {renderMatrixSection('Básico Exterior- LATERALES', LATERALES_ITEMS, laterales, setLaterales)}
 
           {/* Observación */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 md:p-5 shadow-sm">
-            <label className="block text-sm font-bold text-slate-800 mb-2">Observación:</label>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 shadow-sm">
+            <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-2">Observación:</label>
             <textarea
               rows={3}
               value={observacion}
               onChange={(e) => setObservacion(e.target.value)}
               placeholder="Ingrese observaciones adicionales sobre la limpieza de la unidad..."
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg p-3 text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
+              className="w-full bg-slate-50 border border-slate-300 rounded-lg p-3 text-xs sm:text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
             />
           </div>
 
           {errorMsg && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-sm font-bold text-red-700 flex items-center gap-2">
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs sm:text-sm font-bold text-red-700 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 flex-shrink-0" />
               <span>{errorMsg}</span>
             </div>
@@ -477,26 +523,26 @@ export default function ControlLimpieza() {
           <button
             type="submit"
             disabled={saving}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-md shadow-blue-600/25 text-base uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
+            className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-black py-3.5 sm:py-4 rounded-xl shadow-md shadow-blue-600/25 text-sm sm:text-base uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
           >
             {saving ? 'GUARDANDO...' : '1 - GUARDAR RESPUESTAS'}
           </button>
 
           {/* SECCIÓN INFERIOR: CARGA DE NOVEDAD SGM (BOTÓN ROJO) */}
-          <div className="pt-4 text-center space-y-3">
-            <h4 className="text-sm md:text-base font-black text-slate-900 uppercase tracking-tight">
+          <div className="pt-3 text-center space-y-2.5">
+            <h4 className="text-xs sm:text-base font-black text-slate-900 uppercase tracking-tight leading-snug">
               REGISTRO DE FALLA O NOVEDAD PARA SER TRABAJADA POR MANTENIMIENTO
             </h4>
-            <p className="text-xs text-slate-500">
+            <p className="text-[11px] sm:text-xs text-slate-500 leading-snug">
               Si encontró fallas de mecánica ligera o requiere reparaciones, por favor ingrese al sistema de mantenimiento.
             </p>
             <button
               type="button"
               onClick={() => window.open('http://buttini.sgm.lym.com.ar/Account/Login', '_blank', 'noopener,noreferrer')}
-              className="w-full sm:w-auto px-10 py-3.5 bg-red-600 hover:bg-red-700 text-white font-black text-sm uppercase tracking-wider rounded-xl shadow-md shadow-red-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto px-6 sm:px-10 py-3.5 bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white font-black text-xs sm:text-sm uppercase tracking-wider rounded-xl shadow-md shadow-red-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>2 - CARGAR PARTE DE NOVEDAD SGM</span>
-              <ExternalLink className="w-4 h-4" />
+              <ExternalLink className="w-4 h-4 flex-shrink-0" />
             </button>
           </div>
 
@@ -506,30 +552,30 @@ export default function ControlLimpieza() {
       {/* POPUP DE CONFIRMACIÓN OK */}
       {successPopup && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-center space-y-4">
-            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-10 h-10" />
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-6 text-center space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-9 h-9" />
             </div>
             <div>
-              <h3 className="text-xl font-black text-slate-800">¡Todo OK! Respuestas Guardadas</h3>
+              <h3 className="text-lg sm:text-xl font-black text-slate-800">¡Todo OK! Respuestas Guardadas</h3>
               <p className="text-xs text-slate-500 mt-1">
                 El Control de Limpieza de la unidad fue registrado correctamente en la base de datos.
               </p>
             </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-left text-xs space-y-1.5">
-              <div className="flex justify-between">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-left text-xs space-y-1.5">
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Unidad:</span>
                 <span className="font-black text-slate-800">{successPopup.unidad}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Colaborador:</span>
-                <span className="font-bold text-slate-800">{successPopup.colaborador}</span>
+                <span className="font-bold text-slate-800 text-right truncate">{successPopup.colaborador}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Grupo / Turno:</span>
-                <span className="font-bold text-blue-700">{successPopup.grupo} — {successPopup.turno}</span>
+                <span className="font-bold text-blue-700 text-right">{successPopup.grupo} — {successPopup.turno}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Fecha y Hora:</span>
                 <span className="font-mono font-bold text-slate-700">{successPopup.fecha} {successPopup.hora} hs</span>
               </div>
