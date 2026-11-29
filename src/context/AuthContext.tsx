@@ -52,18 +52,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [permisos, setPermisos] = useState<any[]>([]);
 
-  // Fetch permissions when user changes
   useEffect(() => {
     async function fetchPermisos() {
       if (user) {
         let loaded: any[] = [];
         try {
           const local = localStorage.getItem('app_roles_permisos');
-          if (local) loaded = JSON.parse(local);
+          if (local) {
+            const parsed = JSON.parse(local);
+            if (Array.isArray(parsed)) {
+              loaded = parsed.filter((x: any) => x.rol === user.rol);
+            }
+          }
         } catch (e) {}
-        const { data } = await supabase.from('roles_permisos').select('*').eq('rol', user.rol);
-        if (data && data.length > 0) {
-          loaded = data;
+        if (supabase) {
+          const { data } = await supabase.from('roles_permisos').select('*').eq('rol', user.rol);
+          if (data && data.length > 0) {
+            loaded = data;
+          }
         }
         setPermisos(loaded);
       } else {

@@ -29,8 +29,30 @@ export default function Login() {
       if (fetchError || !data) {
         setError('Usuario o contraseña incorrectos.');
       } else {
+        // Verificar si el rol se encuentra deshabilitado
+        if (data.rol !== 'Administrador') {
+          let roleStatus = 'Activo';
+          const { data: roleRow } = await supabase
+            .from('roles_sistema')
+            .select('estado')
+            .eq('nombre', data.rol)
+            .maybeSingle();
+          if (roleRow) {
+            roleStatus = roleRow.estado;
+          } else {
+            try {
+              const localRoles = JSON.parse(localStorage.getItem('app_roles_sistema') || '[]');
+              const foundLocal = localRoles.find((r: any) => r.nombre === data.rol);
+              if (foundLocal) roleStatus = foundLocal.estado;
+            } catch (e) {}
+          }
+          if (roleStatus === 'Inactivo') {
+            setError(`El rol "${data.rol}" se encuentra deshabilitado. Contacte al Administrador.`);
+            setLoading(false);
+            return;
+          }
+        }
         await login(data);
-        // Find first accessible route or just go to /
         navigate('/');
       }
     } catch (err: any) {

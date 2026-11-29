@@ -120,7 +120,13 @@ function DefaultRouteRedirect() {
   if (hasAccess('Mis Controles')) return <Navigate to="/mis-controles" replace />;
   if (hasAccess('Checklist Salida')) return <Navigate to="/checklist-salida" replace />;
   if (hasAccess('Durante Viaje')) return <Navigate to="/durante-viaje" replace />;
-  if (hasAccess('Despues de Viaje')) return <Navigate to="/despues-viaje" replace />;
+ if (hasAccess('Despues de Viaje')) return <Navigate to="/despues-viaje" replace />;
+  if (hasAccess('Aprobacion Vacaciones')) return <Navigate to="/aprobacion-vacaciones" replace />;
+  if (hasAccess('Mis Vacaciones')) return <Navigate to="/mis-vacaciones" replace />;
+  if (hasAccess('Gestion RRHH Vacaciones')) return <Navigate to="/rrhh-vacaciones" replace />;
+  if (hasAccess('Reportes Vacaciones')) return <Navigate to="/reportes-vacaciones" replace />;
+  if (hasAccess('Objetos Perdidos')) return <Navigate to="/objetos-perdidos" replace />;
+  if (hasAccess('Registrar Firma')) return <Navigate to="/registrar-firma" replace />;
   if (hasAccess('Reportes') || hasAccess('Reportes - Mecanica') || hasAccess('Reportes - Presentacion') || hasAccess('Reportes - Operaciones') || hasAccess('Reportes - Generales')) return <Navigate to="/reportes" replace />;
   if (hasAccess('Configuracion')) return <Navigate to="/configuracion" replace />;
   

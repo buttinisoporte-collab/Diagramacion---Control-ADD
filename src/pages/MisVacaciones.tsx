@@ -24,6 +24,7 @@ interface ColaboradorInfo {
   apellido_nombre: string;
   dni: string;
   sector: string;
+  area?: string;
   tipo: string;
   fecha_ingreso: string | null;
 }
@@ -319,6 +320,7 @@ export default function MisVacaciones() {
         legajo: colaborador.legajo,
         apellido_nombre: colaborador.apellido_nombre,
         sector: colaborador.sector,
+        area: colaborador.area || 'General',
         fecha_inicio: fechaInicio,
         fecha_fin: fechaFin,
         cantidad_dias: datosNuevaSol.dias,

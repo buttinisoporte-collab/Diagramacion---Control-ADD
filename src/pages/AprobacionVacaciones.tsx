@@ -8,7 +8,6 @@ import {
   XCircle, 
   Edit3, 
   AlertTriangle, 
-  Clock, 
   Calendar,
   Sun,
   Snowflake,
@@ -17,7 +16,8 @@ import {
   MessageSquare,
   X,
   Save,
-  Trash2
+  Trash2,
+  Layers
 } from 'lucide-react';
 
 interface Solicitud {
@@ -25,6 +25,7 @@ interface Solicitud {
   legajo: string;
   apellido_nombre: string;
   sector: string;
+  area?: string;
   fecha_inicio: string;
   fecha_fin: string;
   cantidad_dias: number;
@@ -38,6 +39,7 @@ interface Solicitud {
 
 interface CupoConfig {
   sector: string;
+  area?: string;
   cupo_maximo: number;
 }
 
@@ -55,11 +57,18 @@ interface ModalAutorizarState {
 export default function AprobacionVacaciones() {
   const { user } = useAuth();
   
+  const [activeSubTab, setActiveSubTab] = useState<'solicitudes' | 'personal'>('solicitudes');
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
-  const [cupos, setCupos] = useState<Record<string, number>>({});
+  const [personalPadron, setPersonalPadron] = useState<any[]>([]);
+  const [sectoresAreas, setSectoresAreas] = useState<any[]>([]);
+  const [cuposConfig, setCuposConfig] = useState<CupoConfig[]>([]);
+  const [cuposMap, setCuposMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+
   const [miSectorUsuario, setMiSectorUsuario] = useState<string>('');
+  const [esJefeRestringido, setEsJefeRestringido] = useState<boolean>(false);
   const [sectorFiltro, setSectorFiltro] = useState<string>('Todos');
+  const [areaFiltro, setAreaFiltro] = useState<string>('Todas');
   const [sectoresDisponibles, setSectoresDisponibles] = useState<string[]>([]);
   
   // Estado para Modal de Modificación de Fechas
@@ -67,7 +76,7 @@ export default function AprobacionVacaciones() {
   const [nuevaInicio, setNuevaInicio] = useState('');
   const [nuevaFin, setNuevaFin] = useState('');
 
-  // Estado para Modal de Autorización Expresa (Verano consecutivo / Excepciones / Cupo)
+  // Estado para Modal de Autorización Expresa
   const [modalAutorizar, setModalAutorizar] = useState<ModalAutorizarState>({
     isOpen: false,
     sol: null,
@@ -94,7 +103,6 @@ export default function AprobacionVacaciones() {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   };
 
-  // Devuelve el año de inicio de la temporada estival (Dic-Feb). Ej: Dic 2025, Ene 2026, Feb 2026 => 2025 (Verano 2025/2026)
   const getTemporadasVerano = (inicio: string, fin: string): number[] => {
     if (!inicio || !fin) return [];
     const start = new Date(inicio + 'T12:00:00');
@@ -118,46 +126,65 @@ export default function AprobacionVacaciones() {
     setLoading(true);
 
     try {
-      // 1. Obtener el sector del usuario logueado para filtrar (si no es Admin/RRHH)
-      let miSector = '';
-      if (user.rol !== 'Administrador' && user.rol !== 'Administrativo') {
-        const { data: colabData } = await supabase
-          .from('vw_personal_completo')
+      const esAdminTotal = user.rol === 'Administrador';
+      let sectorOrigen = user.sector || '';
+
+      // Buscar sector de origen en tabla usuarios o en padrón si no viene en sesión
+      if (!sectorOrigen) {
+        const { data: userRow } = await supabase
+          .from('usuarios')
           .select('sector')
-          .eq('apellido_nombre', user.nombre_apellido)
-          .limit(1)
+          .eq('id', user.id)
           .maybeSingle();
-        
-        if (colabData) {
-          miSector = colabData.sector;
-          setMiSectorUsuario(miSector);
-          setSectorFiltro(miSector);
+        if (userRow?.sector) {
+          sectorOrigen = userRow.sector;
+        } else {
+          const { data: colabData } = await supabase
+            .from('vw_personal_completo')
+            .select('sector')
+            .eq('apellido_nombre', user.nombre_apellido)
+            .limit(1)
+            .maybeSingle();
+          if (colabData?.sector) {
+            sectorOrigen = colabData.sector;
+          }
         }
-      } else {
-        setMiSectorUsuario('');
       }
 
-      // 2. Cargar configuración de cupos
-      const { data: configData } = await supabase.from('vacaciones_configuracion').select('*');
-      const cuposMap: Record<string, number> = {};
-      const sectores: string[] = [];
-      if (configData) {
-        configData.forEach((c: CupoConfig) => {
-          cuposMap[c.sector] = c.cupo_maximo;
-          sectores.push(c.sector);
-        });
+      // Los roles Jefatura, Diagramador, Planific-Mantenimiento (y Administrativo si tiene sector asignado) solo ven su propio sector
+      const restringido = !esAdminTotal && (user.rol !== 'Administrativo' || Boolean(sectorOrigen));
+      setEsJefeRestringido(restringido);
+      setMiSectorUsuario(sectorOrigen);
+      if (restringido && sectorOrigen) {
+        setSectorFiltro(sectorOrigen);
       }
-      setCupos(cuposMap);
-      setSectoresDisponibles(sectores);
 
-      // 3. Cargar todas las solicitudes (para validar correctamente historial de verano aunque haya cambio de sector)
-      const { data: solData, error } = await supabase
-        .from('vacaciones_solicitudes')
-        .select('*')
-        .order('created_at', { ascending: false });
+      // Cargar configuración de cupos, áreas, padrón y solicitudes
+      const [configRes, areasRes, padronRes, solRes] = await Promise.all([
+        supabase.from('vacaciones_configuracion').select('*'),
+        supabase.from('sectores_areas').select('*').eq('activo', true),
+        supabase.from('vw_personal_completo').select('*').order('apellido_nombre'),
+        supabase.from('vacaciones_solicitudes').select('*').order('created_at', { ascending: false })
+      ]);
 
-      if (error) throw error;
-      setSolicitudes(solData || []);
+      const cData: CupoConfig[] = configRes.data || [];
+      setCuposConfig(cData);
+
+      const map: Record<string, number> = {};
+      const sectSet = new Set<string>();
+      cData.forEach((c) => {
+        const areaName = c.area || 'General';
+        map[`${c.sector}__${areaName}`] = c.cupo_maximo;
+        sectSet.add(c.sector);
+      });
+      (areasRes.data || []).forEach((a: any) => sectSet.add(a.sector));
+      setCuposMap(map);
+      setSectoresDisponibles(Array.from(sectSet).sort());
+      setSectoresAreas(areasRes.data || []);
+      setPersonalPadron(padronRes.data || []);
+
+      if (solRes.error) throw solRes.error;
+      setSolicitudes(solRes.data || []);
     } catch (err) {
       console.error("Error al cargar datos:", err);
     } finally {
@@ -174,7 +201,6 @@ export default function AprobacionVacaciones() {
     const registroPrevio = solicitudes.find(s => {
       if (s.legajo !== sol.legajo || s.id === sol.id) return false;
       if (!['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado'].includes(s.estado)) return false;
-
       const tempsPrev = getTemporadasVerano(s.fecha_inicio, s.fecha_fin);
       return tempsActual.some(tAct => tempsPrev.includes(tAct - 1));
     }) || null;
@@ -182,18 +208,31 @@ export default function AprobacionVacaciones() {
     return { bloqueado: Boolean(registroPrevio), registroPrevio };
   };
 
-  const calcularAusenciasSimultaneas = (sector: string, inicio: string, fin: string, currentId: string) => {
+  const calcularAusenciasSimultaneas = (sector: string, area: string | undefined, inicio: string, fin: string, currentId: string) => {
     const start = new Date(inicio + 'T12:00:00').getTime();
     const end = new Date(fin + 'T12:00:00').getTime();
+    const targetArea = area || 'General';
     
     const superpuestas = solicitudes.filter(s => 
       s.sector === sector && 
+      (s.area || 'General') === targetArea &&
       s.id !== currentId &&
       ['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado'].includes(s.estado) &&
       (new Date(s.fecha_inicio + 'T12:00:00').getTime() <= end && new Date(s.fecha_fin + 'T12:00:00').getTime() >= start)
     );
 
     return superpuestas.length;
+  };
+
+  const getCupoArea = (sector: string, area?: string): number | null => {
+    const targetArea = area || 'General';
+    if (cuposMap[`${sector}__${targetArea}`] !== undefined) {
+      return cuposMap[`${sector}__${targetArea}`];
+    }
+    if (cuposMap[`${sector}__General`] !== undefined) {
+      return cuposMap[`${sector}__General`];
+    }
+    return null;
   };
 
   const procesarAccion = async (
@@ -243,13 +282,13 @@ export default function AprobacionVacaciones() {
   };
 
   const handleAprobar = (sol: Solicitud) => {
-    const simultaneos = calcularAusenciasSimultaneas(sol.sector, sol.fecha_inicio, sol.fecha_fin, sol.id);
-    const maxCupo = cupos[sol.sector] || 1;
-    const excedeCupo = simultaneos >= maxCupo;
+    const simultaneos = calcularAusenciasSimultaneas(sol.sector, sol.area, sol.fecha_inicio, sol.fecha_fin, sol.id);
+    const maxCupoConfigured = getCupoArea(sol.sector, sol.area);
+    const maxCupo = maxCupoConfigured !== null ? maxCupoConfigured : 1;
+    const excedeCupo = maxCupoConfigured !== null && simultaneos >= maxCupo;
     const menor7Dias = sol.requiere_excepcion || sol.cantidad_dias < 7;
     const { bloqueado: veranoConsecutivo, registroPrevio } = verificarVeranoConsecutivo(sol);
 
-    // Si hay cualquier restricción (Verano consecutivo, <7 días o cupo excedido), abrimos modal obligatorio de autorización expresa
     if (veranoConsecutivo || excedeCupo || menor7Dias) {
       setAutorizacionExpresa(false);
       setObservacionAutorizacion('');
@@ -272,14 +311,7 @@ export default function AprobacionVacaciones() {
   const handleConfirmarAutorizacionExpresa = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalAutorizar.sol) return;
-    if (!autorizacionExpresa) {
-      alert('Debe marcar la casilla de autorización expresa para descartar las limitaciones.');
-      return;
-    }
-    if (!observacionAutorizacion.trim()) {
-      alert('Debe ingresar una observación obligatoria explicando el motivo de la autorización.');
-      return;
-    }
+    if (!autorizacionExpresa || !observacionAutorizacion.trim()) return;
 
     const reglas: string[] = [];
     if (modalAutorizar.veranoConsecutivo) reglas.push('VERANO CONSECUTIVO');
@@ -321,7 +353,6 @@ export default function AprobacionVacaciones() {
     if (!modalModificar.sol) return;
 
     const sol = modalModificar.sol;
-    
     const start = new Date(nuevaInicio + 'T12:00:00');
     const end = new Date(nuevaFin + 'T12:00:00');
     const diffTime = end.getTime() - start.getTime();
@@ -330,9 +361,7 @@ export default function AprobacionVacaciones() {
       return;
     }
     const nuevosDias = Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    
-    const tempsVerano = getTemporadasVerano(nuevaInicio, nuevaFin);
-    const esVerano = tempsVerano.length > 0;
+    const esVerano = getTemporadasVerano(nuevaInicio, nuevaFin).length > 0;
 
     let esInvierno = false;
     const cursor = new Date(start);
@@ -385,21 +414,102 @@ export default function AprobacionVacaciones() {
     }
   };
 
-  const solicitudesFiltradas = solicitudes.filter(s => {
-    if (miSectorUsuario) return s.sector === miSectorUsuario;
-    return sectorFiltro === 'Todos' || s.sector === sectorFiltro;
+  // Filtrado estricto por sector si es Jefatura
+  const sectorActivo = esJefeRestringido ? miSectorUsuario : sectorFiltro;
+
+  const personalVisible = personalPadron.filter(p => {
+    if (esJefeRestringido) {
+      if (!miSectorUsuario) return false;
+      if (p.sector !== miSectorUsuario) return false;
+    } else if (sectorFiltro !== 'Todos' && p.sector !== sectorFiltro) {
+      return false;
+    }
+    if (areaFiltro !== 'Todas' && (p.area || 'General') !== areaFiltro) return false;
+    return true;
   });
+
+  const solicitudesFiltradas = solicitudes.filter(s => {
+    if (esJefeRestringido) {
+      if (!miSectorUsuario) return false;
+      if (s.sector !== miSectorUsuario) return false;
+    } else if (sectorFiltro !== 'Todos' && s.sector !== sectorFiltro) {
+      return false;
+    }
+    if (areaFiltro !== 'Todas' && (s.area || 'General') !== areaFiltro) return false;
+    return true;
+  });
+
+  // Áreas disponibles dentro del sector visible
+  const areasDelSectorVisible = Array.from(new Set([
+    ...sectoresAreas
+      .filter(sa => sectorActivo === 'Todos' || sa.sector === sectorActivo)
+      .map(sa => sa.area),
+    ...personalVisible.map(p => p.area || 'General'),
+    ...solicitudesFiltradas.map(s => s.area || 'General')
+  ])).filter(Boolean).sort();
+
+  // Alerta informativa de sectores/áreas sin cupo configurado (solo para Administrador o Jefatura)
+  const missingCuposAlert: { sector: string; area: string }[] = [];
+  if (user?.rol === 'Administrador' || esJefeRestringido) {
+    const paresEvaluar = new Map<string, { sector: string; area: string }>();
+
+    sectoresAreas.forEach(sa => {
+      if (!esJefeRestringido || sa.sector === miSectorUsuario) {
+        paresEvaluar.set(`${sa.sector}__${sa.area}`, { sector: sa.sector, area: sa.area });
+      }
+    });
+    personalVisible.forEach(p => {
+      const areaName = p.area || 'General';
+      paresEvaluar.set(`${p.sector}__${areaName}`, { sector: p.sector, area: areaName });
+    });
+
+    paresEvaluar.forEach(({ sector, area }) => {
+      const found = cuposConfig.find(c => c.sector === sector && (c.area || 'General') === area);
+      if (!found || found.cupo_maximo === null || found.cupo_maximo === undefined || Number(found.cupo_maximo) <= 0) {
+        missingCuposAlert.push({ sector, area });
+      }
+    });
+  }
 
   return (
     <div className="flex-1 bg-slate-50 flex flex-col h-full overflow-hidden">
       <Header 
         title="Aprobación de Jefaturas" 
-        subtitle="Gestión de Vacaciones del Equipo"
+        subtitle={esJefeRestringido && miSectorUsuario ? `Sector asignado: ${miSectorUsuario}` : "Gestión de Vacaciones por Sector y Área"}
       />
 
       <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
-        <div className="max-w-7xl mx-auto space-y-6">
+        <div className="max-w-7xl mx-auto space-y-5">
           
+          {/* Bloqueo de seguridad si un Jefe no tiene sector asignado */}
+          {esJefeRestringido && !miSectorUsuario && !loading && (
+            <div className="bg-red-50 border border-red-200 text-red-800 p-5 rounded-xl flex items-start gap-3">
+              <ShieldAlert className="w-6 h-6 text-red-600 flex-shrink-0" />
+              <div className="text-xs space-y-1">
+                <p className="font-black text-sm">Usuario sin Sector de Origen asignado</p>
+                <p>Su rol ({user?.rol}) requiere tener asignado un Sector para visualizar el personal y aprobar vacaciones. Solicite al Administrador que configure su Sector en <strong>Configuración &gt; Usuarios</strong>.</p>
+              </div>
+            </div>
+          )}
+
+          {/* Alerta informativa de Cupos faltantes */}
+          {missingCuposAlert.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-900 space-y-1">
+                <p className="font-bold">Aviso Informativo: Áreas sin cupo máximo configurado</p>
+                <p>Las siguientes áreas no cuentan con configuración de cupos en el sistema (requiere revisión en Configuración &gt; Cupos Vacaciones):</p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {missingCuposAlert.map((m, i) => (
+                    <span key={i} className="px-2 py-0.5 bg-white border border-amber-300 rounded text-[10px] font-bold text-amber-800">
+                      {m.sector} — {m.area}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Alertas Globales */}
           {mensaje && (
             <div className={`p-4 rounded-xl shadow-sm font-bold flex items-center gap-2 ${
@@ -411,171 +521,288 @@ export default function AprobacionVacaciones() {
           )}
 
           {/* Panel Superior y Filtros */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-600">
                 <Users className="w-6 h-6" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-slate-800">Solicitudes del Equipo</h2>
-                <p className="text-xs text-slate-500">Gestione aprobaciones, alternancia estival, modificaciones y cancelaciones</p>
+                <h2 className="text-lg font-bold text-slate-800">
+                  {esJefeRestringido ? `Sector: ${miSectorUsuario || 'Sin asignar'}` : 'Solicitudes y Personal por Sector'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {esJefeRestringido
+                    ? 'Visualiza exclusivamente el personal y las solicitudes de las áreas dentro de su sector.'
+                    : 'Gestione aprobaciones, cupos por área y alternancia estival.'}
+                </p>
               </div>
             </div>
 
-            {(user?.rol === 'Administrador' || user?.rol === 'Administrativo') && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">Filtrar Sector:</span>
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Subtabs */}
+              <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
+                <button
+                  onClick={() => setActiveSubTab('solicitudes')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    activeSubTab === 'solicitudes' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Solicitudes ({solicitudesFiltradas.length})
+                </button>
+                <button
+                  onClick={() => setActiveSubTab('personal')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    activeSubTab === 'personal' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Personal por Áreas ({personalVisible.length})
+                </button>
+              </div>
+
+              {!esJefeRestringido && (
                 <select
                   value={sectorFiltro}
-                  onChange={(e) => setSectorFiltro(e.target.value)}
-                  className="bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg px-3 py-1.5 font-bold focus:outline-none focus:border-blue-500"
+                  onChange={(e) => {
+                    setSectorFiltro(e.target.value);
+                    setAreaFiltro('Todas');
+                  }}
+                  className="bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-lg px-3 py-2 font-bold focus:outline-none focus:border-blue-500"
                 >
                   <option value="Todos">Todos los Sectores</option>
                   {sectoresDisponibles.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
-              </div>
-            )}
-          </div>
-
-          {/* Tabla de Solicitudes */}
-          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden min-h-[400px]">
-            <div className="overflow-x-auto">
-              {loading ? (
-                <div className="p-12 text-center text-slate-400 font-bold animate-pulse">Cargando solicitudes...</div>
-              ) : solicitudesFiltradas.length === 0 ? (
-                <div className="p-12 text-center text-slate-400">
-                  <Calendar className="w-12 h-12 mx-auto mb-3 text-slate-300" />
-                  <p className="text-sm font-semibold">No hay solicitudes en su sector.</p>
-                </div>
-              ) : (
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-3">Colaborador</th>
-                      <th className="px-4 py-3">Período Solicitado</th>
-                      <th className="px-4 py-3 text-center">Días</th>
-                      <th className="px-4 py-3">Alertas y Reglas</th>
-                      <th className="px-4 py-3">Estado</th>
-                      <th className="px-4 py-3 text-center min-w-[140px]">Acciones Jefatura</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {solicitudesFiltradas.map(sol => {
-                      const superpuestos = calcularAusenciasSimultaneas(sol.sector, sol.fecha_inicio, sol.fecha_fin, sol.id);
-                      const maxCupo = cupos[sol.sector] || 1;
-                      const alertaCupo = superpuestos >= maxCupo;
-
-                      const { bloqueado: veranoConsecutivo, registroPrevio } = verificarVeranoConsecutivo(sol);
-                      const logAutorizacion = (sol.logs_aprobacion || []).slice().reverse().find(l => l.observacion || l.autorizo_verano_consecutivo);
-
-                      const isPending = sol.estado === 'Solicitado' || sol.estado === 'Modificado';
-                      const isReadOnly = ['Impreso', 'Archivado', 'Liquidado', 'Rechazado', 'Cancelado'].includes(sol.estado);
-
-                      return (
-                        <tr key={sol.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="px-4 py-3">
-                            <span className="font-bold text-slate-800 block">{sol.apellido_nombre}</span>
-                            <span className="text-[10px] text-slate-400 font-mono block">Leg: {sol.legajo} | {sol.sector}</span>
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-700">
-                            {formatFecha(sol.fecha_inicio)} al {formatFecha(sol.fecha_fin)}
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className={`font-black text-sm ${sol.requiere_excepcion ? 'text-red-600' : 'text-slate-800'}`}>
-                              {sol.cantidad_dias}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex flex-col gap-1 items-start">
-                              {(sol.es_verano || getTemporadasVerano(sol.fecha_inicio, sol.fecha_fin).length > 0) && (
-                                <span className="text-orange-600 flex items-center gap-1 font-bold text-[10px] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-100"><Sun className="w-3 h-3"/> Verano</span>
-                              )}
-                              {veranoConsecutivo && (
-                                <span
-                                  className="text-red-700 flex items-center gap-1 font-bold text-[10px] bg-red-50 px-1.5 py-0.5 rounded border border-red-200"
-                                  title={registroPrevio ? `Ya gozó verano del ${formatFecha(registroPrevio.fecha_inicio)} al ${formatFecha(registroPrevio.fecha_fin)}` : 'Ya gozó verano en el período anterior'}
-                                >
-                                  <ShieldAlert className="w-3 h-3 flex-shrink-0"/> Verano Consecutivo (Requiere Autorización)
-                                </span>
-                              )}
-                              {sol.es_invierno && (
-                                <span className="text-cyan-600 flex items-center gap-1 font-bold text-[10px] bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-100"><Snowflake className="w-3 h-3"/> Invierno</span>
-                              )}
-                              {sol.requiere_excepcion && (
-                                <span className="text-red-600 flex items-center gap-1 font-bold text-[10px] bg-red-50 px-1.5 py-0.5 rounded border border-red-100" title="Menos de 7 días. Requiere justificación."><ShieldAlert className="w-3 h-3"/> Excepción &lt; 7d</span>
-                              )}
-                              {alertaCupo && isPending && (
-                                <span className="text-amber-700 flex items-center gap-1 font-bold text-[10px] bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" title={`Cupo del sector excedido. Ya hay ${superpuestos} aprobados.`}><AlertTriangle className="w-3 h-3"/> Alerta Cupo ({superpuestos}/{maxCupo})</span>
-                              )}
-                              {logAutorizacion?.observacion && (
-                                <span className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded max-w-[260px]" title={logAutorizacion.observacion}>
-                                  <strong className="font-bold">Obs. Autorización:</strong> {logAutorizacion.observacion}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              sol.estado === 'Solicitado' ? 'bg-amber-100 text-amber-800' :
-                              sol.estado === 'Modificado' ? 'bg-purple-100 text-purple-800' :
-                              sol.estado === 'Aprobado_Sector' || sol.estado === 'Aprobado_Empleado' ? 'bg-blue-100 text-blue-800' :
-                              sol.estado === 'Impreso' || sol.estado === 'Archivado' || sol.estado === 'Liquidado' ? 'bg-emerald-100 text-emerald-800' :
-                              'bg-red-100 text-red-800'
-                            }`}>
-                              {sol.estado.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            {isReadOnly ? (
-                              <span className={`flex items-center justify-center gap-1 text-[10px] font-bold ${
-                                sol.estado === 'Rechazado' || sol.estado === 'Cancelado' ? 'text-red-500' : 'text-emerald-600'
-                              }`}>
-                                {sol.estado === 'Rechazado' || sol.estado === 'Cancelado' ? (
-                                  <><XCircle className="w-3 h-3" /> Rechazado</>
-                                ) : (
-                                  <><CheckCircle className="w-3 h-3" /> En RRHH</>
-                                )}
-                              </span>
-                            ) : (
-                              <div className="flex items-center justify-center gap-1.5">
-                                {sol.estado === 'Solicitado' && (
-                                  <button
-                                    onClick={() => handleAprobar(sol)}
-                                    className="p-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 rounded-lg transition-colors"
-                                    title={veranoConsecutivo ? "Revisar restricción de verano y autorizar" : "Aprobar Solicitud"}
-                                  >
-                                    <CheckCircle className="w-4 h-4" />
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => {
-                                    setNuevaInicio(sol.fecha_inicio);
-                                    setNuevaFin(sol.fecha_fin);
-                                    setModalModificar({ isOpen: true, sol });
-                                  }}
-                                  className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 hover:text-blue-700 rounded-lg transition-colors"
-                                  title={sol.estado.startsWith('Aprobado') ? "Reabrir y proponer otras fechas" : "Proponer otras fechas"}
-                                >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
-                                <button
-                                  onClick={() => handleRechazar(sol)}
-                                  className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-700 rounded-lg transition-colors"
-                                  title={sol.estado.startsWith('Aprobado') ? "Cancelar Solicitud Aprobada" : "Rechazar Solicitud"}
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               )}
+
+              <select
+                value={areaFiltro}
+                onChange={(e) => setAreaFiltro(e.target.value)}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-lg px-3 py-2 font-bold focus:outline-none focus:border-blue-500"
+              >
+                <option value="Todas">Todas las Áreas</option>
+                {areasDelSectorVisible.map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
             </div>
           </div>
+
+          {/* SUBTAB 1: SOLICITUDES */}
+          {activeSubTab === 'solicitudes' && (
+            <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden min-h-[400px]">
+              <div className="overflow-x-auto">
+                {loading ? (
+                  <div className="p-12 text-center text-slate-400 font-bold animate-pulse">Cargando solicitudes...</div>
+                ) : solicitudesFiltradas.length === 0 ? (
+                  <div className="p-12 text-center text-slate-400">
+                    <Calendar className="w-12 h-12 mx-auto mb-3 text-slate-300" />
+                    <p className="text-sm font-semibold">No hay solicitudes en el sector/área seleccionado.</p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-100">
+                      <tr>
+                        <th className="px-4 py-3">Colaborador / Área</th>
+                        <th className="px-4 py-3">Período Solicitado</th>
+                        <th className="px-4 py-3 text-center">Días</th>
+                        <th className="px-4 py-3">Alertas y Reglas</th>
+                        <th className="px-4 py-3">Estado</th>
+                        <th className="px-4 py-3 text-center min-w-[140px]">Acciones Jefatura</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {solicitudesFiltradas.map(sol => {
+                        const simultaneos = calcularAusenciasSimultaneas(sol.sector, sol.area, sol.fecha_inicio, sol.fecha_fin, sol.id);
+                        const maxCupoConfigured = getCupoArea(sol.sector, sol.area);
+                        const alertaCupo = maxCupoConfigured !== null && simultaneos >= maxCupoConfigured;
+                        const sinCupoConfigurado = maxCupoConfigured === null;
+
+                        const { bloqueado: veranoConsecutivo, registroPrevio } = verificarVeranoConsecutivo(sol);
+                        const logAutorizacion = (sol.logs_aprobacion || []).slice().reverse().find(l => l.observacion || l.autorizo_verano_consecutivo);
+
+                        const isPending = sol.estado === 'Solicitado' || sol.estado === 'Modificado';
+                        const isReadOnly = ['Impreso', 'Archivado', 'Liquidado', 'Rechazado', 'Cancelado'].includes(sol.estado);
+
+                        return (
+                          <tr key={sol.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-4 py-3">
+                              <span className="font-bold text-slate-800 block">{sol.apellido_nombre}</span>
+                              <span className="text-[10px] text-slate-400 font-mono block">
+                                Leg: {sol.legajo} | {sol.sector} — <strong className="text-slate-600">{sol.area || 'General'}</strong>
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-700">
+                              {formatFecha(sol.fecha_inicio)} al {formatFecha(sol.fecha_fin)}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span className={`font-black text-sm ${sol.requiere_excepcion ? 'text-red-600' : 'text-slate-800'}`}>
+                                {sol.cantidad_dias}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-col gap-1 items-start">
+                                {(sol.es_verano || getTemporadasVerano(sol.fecha_inicio, sol.fecha_fin).length > 0) && (
+                                  <span className="text-orange-600 flex items-center gap-1 font-bold text-[10px] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-100"><Sun className="w-3 h-3"/> Verano</span>
+                                )}
+                                {veranoConsecutivo && (
+                                  <span
+                                    className="text-red-700 flex items-center gap-1 font-bold text-[10px] bg-red-50 px-1.5 py-0.5 rounded border border-red-200"
+                                    title={registroPrevio ? `Ya gozó verano del ${formatFecha(registroPrevio.fecha_inicio)} al ${formatFecha(registroPrevio.fecha_fin)}` : 'Ya gozó verano en el período anterior'}
+                                  >
+                                    <ShieldAlert className="w-3 h-3 flex-shrink-0"/> Verano Consecutivo (Requiere Autorización)
+                                  </span>
+                                )}
+                                {sol.es_invierno && (
+                                  <span className="text-cyan-600 flex items-center gap-1 font-bold text-[10px] bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-100"><Snowflake className="w-3 h-3"/> Invierno</span>
+                                )}
+                                {sol.requiere_excepcion && (
+                                  <span className="text-red-600 flex items-center gap-1 font-bold text-[10px] bg-red-50 px-1.5 py-0.5 rounded border border-red-100"><ShieldAlert className="w-3 h-3"/> Excepción &lt; 7d</span>
+                                )}
+                                {alertaCupo && isPending && (
+                                  <span className="text-amber-700 flex items-center gap-1 font-bold text-[10px] bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                                    <AlertTriangle className="w-3 h-3"/> Cupo Área Excedido ({simultaneos}/{maxCupoConfigured})
+                                  </span>
+                                )}
+                                {sinCupoConfigurado && isPending && (
+                                  <span className="text-amber-700 flex items-center gap-1 font-semibold text-[10px] bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                                    <AlertTriangle className="w-3 h-3"/> Área sin cupo configurado
+                                  </span>
+                                )}
+                                {logAutorizacion?.observacion && (
+                                  <span className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded max-w-[260px]">
+                                    <strong className="font-bold">Obs. Autorización:</strong> {logAutorizacion.observacion}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                sol.estado === 'Solicitado' ? 'bg-amber-100 text-amber-800' :
+                                sol.estado === 'Modificado' ? 'bg-purple-100 text-purple-800' :
+                                sol.estado === 'Aprobado_Sector' || sol.estado === 'Aprobado_Empleado' ? 'bg-blue-100 text-blue-800' :
+                                sol.estado === 'Impreso' || sol.estado === 'Archivado' || sol.estado === 'Liquidado' ? 'bg-emerald-100 text-emerald-800' :
+                                'bg-red-100 text-red-800'
+                              }`}>
+                                {sol.estado.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              {isReadOnly ? (
+                                <span className={`flex items-center justify-center gap-1 text-[10px] font-bold ${
+                                  sol.estado === 'Rechazado' || sol.estado === 'Cancelado' ? 'text-red-500' : 'text-emerald-600'
+                                }`}>
+                                  {sol.estado === 'Rechazado' || sol.estado === 'Cancelado' ? (
+                                    <><XCircle className="w-3 h-3" /> Rechazado</>
+                                  ) : (
+                                    <><CheckCircle className="w-3 h-3" /> En RRHH</>
+                                  )}
+                                </span>
+                              ) : (
+                                <div className="flex items-center justify-center gap-1.5">
+                                  {sol.estado === 'Solicitado' && (
+                                    <button
+                                      onClick={() => handleAprobar(sol)}
+                                      className="p-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 rounded-lg transition-colors"
+                                      title={veranoConsecutivo ? "Revisar restricción de verano y autorizar" : "Aprobar Solicitud"}
+                                    >
+                                      <CheckCircle className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => {
+                                      setNuevaInicio(sol.fecha_inicio);
+                                      setNuevaFin(sol.fecha_fin);
+                                      setModalModificar({ isOpen: true, sol });
+                                    }}
+                                    className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 hover:text-blue-700 rounded-lg transition-colors"
+                                    title={sol.estado.startsWith('Aprobado') ? "Reabrir y proponer otras fechas" : "Proponer otras fechas"}
+                                  >
+                                    <Edit3 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    onClick={() => handleRechazar(sol)}
+                                    className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-700 rounded-lg transition-colors"
+                                    title={sol.estado.startsWith('Aprobado') ? "Cancelar Solicitud Aprobada" : "Rechazar Solicitud"}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SUBTAB 2: PERSONAL DE MI SECTOR AGRUPADO POR ÁREAS */}
+          {activeSubTab === 'personal' && (
+            <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden min-h-[400px]">
+              <div className="px-5 py-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
+                    <Layers className="w-4 h-4 text-blue-600" /> Personal Habilitado por Áreas ({personalVisible.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Listado completo del personal perteneciente a las áreas dentro de su sector.
+                  </p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                {personalVisible.length === 0 ? (
+                  <div className="p-12 text-center text-slate-400 text-xs">
+                    No se encontraron colaboradores registrados en las áreas de este sector.
+                  </div>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-100">
+                      <tr>
+                        <th className="px-4 py-3">Legajo</th>
+                        <th className="px-4 py-3">Apellido y Nombre</th>
+                        <th className="px-4 py-3">Sector</th>
+                        <th className="px-4 py-3">Área</th>
+                        <th className="px-4 py-3">Fecha Ingreso</th>
+                        <th className="px-4 py-3 text-center">Cupo del Área</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {personalVisible.map((p, idx) => {
+                        const areaName = p.area || 'General';
+                        const cupoArea = getCupoArea(p.sector, areaName);
+                        return (
+                          <tr key={`${p.id}-${idx}`} className="hover:bg-slate-50">
+                            <td className="px-4 py-3 font-mono font-bold text-slate-700">{p.legajo}</td>
+                            <td className="px-4 py-3 font-bold text-slate-800">{p.apellido_nombre}</td>
+                            <td className="px-4 py-3 text-slate-600">{p.sector}</td>
+                            <td className="px-4 py-3">
+                              <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded font-bold text-[10px]">
+                                {areaName}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              {p.fecha_ingreso ? formatFecha(p.fecha_ingreso) : <span className="text-amber-600">Sin fecha</span>}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              {cupoArea !== null ? (
+                                <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded font-bold text-[10px]">
+                                  Máx. {cupoArea}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded font-bold text-[10px]">
+                                  Sin configurar
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -597,7 +824,7 @@ export default function AprobacionVacaciones() {
 
             <form onSubmit={handleConfirmarAutorizacionExpresa} className="p-5 space-y-4">
               <div className="text-xs text-slate-700">
-                <p>Colaborador: <strong className="text-slate-900">{modalAutorizar.sol.apellido_nombre}</strong> ({modalAutorizar.sol.sector})</p>
+                <p>Colaborador: <strong className="text-slate-900">{modalAutorizar.sol.apellido_nombre}</strong> ({modalAutorizar.sol.sector} — {modalAutorizar.sol.area || 'General'})</p>
                 <p>Período solicitado: <strong>{formatFecha(modalAutorizar.sol.fecha_inicio)} al {formatFecha(modalAutorizar.sol.fecha_fin)}</strong> ({modalAutorizar.sol.cantidad_dias} días)</p>
               </div>
 
@@ -626,7 +853,7 @@ export default function AprobacionVacaciones() {
 
                 {modalAutorizar.excedeCupo && (
                   <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
-                    <span className="font-bold block">Exceso de Cupo Operativo:</span>
+                    <span className="font-bold block">Exceso de Cupo Operativo en Área:</span>
                     Ya hay {modalAutorizar.simultaneos} persona(s) aprobada(s) en esas fechas (Cupo máximo configurado: {modalAutorizar.maxCupo}).
                   </div>
                 )}
