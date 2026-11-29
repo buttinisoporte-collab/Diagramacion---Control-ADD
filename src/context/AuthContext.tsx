@@ -16,13 +16,31 @@ interface AuthContextType {
   login: (user: Usuario) => void;
   logout: () => void;
   hasAccess: (pantalla: string) => boolean;
+}export interface Usuario {
+  id: string;
+  usuario: string;
+  nombre_apellido: string;
+  dni?: string;
+  rol: string;
+  sector?: string;
+  area?: string;
 }
 
-// REEMPLAZAR POR:
+interface AuthContextType {
+  user: Usuario | null;
+  loading: boolean;
+  login: (user: Usuario) => void;
+  logout: () => void;
+  hasAccess: (pantalla: string) => boolean;
+}
+
 export function getDefaultPermiso(rol: string, pantalla: string): boolean {
   if (rol === 'Administrador') return true;
+  if (rol === 'Jefatura') {
+    return ['Mis Vacaciones', 'Aprobacion Vacaciones', 'Registrar Firma'].includes(pantalla);
+  }
   if (rol === 'Administrativo') {
-    return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Reportes - Mecanica', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma', 'Mecanica Matutina', 'Control Mecanico', 'Configuracion', 'Mis Vacaciones', 'Aprobacion Vacaciones', 'Gestion RRHH Vacaciones', 'Reportes Vacaciones', 'Gestion Personal'].includes(pantalla);
+    return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Reportes - Mecanica', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma', 'Mecanica Matutina', 'Diagramacion Lavadero', 'Control Mecanico', 'Configuracion', 'Mis Vacaciones', 'Aprobacion Vacaciones', 'Gestion RRHH Vacaciones', 'Reportes Vacaciones', 'Gestion Personal'].includes(pantalla);
   }
   if (rol === 'Diagramador') {
     return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma', 'Mis Vacaciones', 'Aprobacion Vacaciones'].includes(pantalla);
@@ -31,7 +49,10 @@ export function getDefaultPermiso(rol: string, pantalla: string): boolean {
     return ['Garita', 'Checklist Salida', 'Despues de Viaje', 'Auxilios', 'Seguimiento CRM', 'Objetos Perdidos', 'Registrar Firma', 'Mis Vacaciones'].includes(pantalla);
   }
   if (rol === 'Planific-Mantenimiento') {
-    return ['Mecanica Matutina', 'Control Mecanico', 'Reportes - Mecanica', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones', 'Aprobacion Vacaciones'].includes(pantalla);
+    return ['Mecanica Matutina', 'Diagramacion Lavadero', 'Control Mecanico', 'Reportes - Mecanica', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones', 'Aprobacion Vacaciones'].includes(pantalla);
+  }
+  if (rol === 'Lavadero') {
+    return ['Mis Vacaciones', 'Control Mecanico', 'Mis Controles', 'Reportes - Mecanica'].includes(pantalla);
   }
   if (rol === 'Mecanico') {
     return ['Mecanica Matutina', 'Control Mecanico', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones'].includes(pantalla);

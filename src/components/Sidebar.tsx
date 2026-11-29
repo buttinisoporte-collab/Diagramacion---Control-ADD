@@ -22,7 +22,8 @@ import {
   Package,
   QrCode,
   PenTool,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Droplets
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
@@ -272,6 +273,11 @@ export default function Sidebar() {
             {hasAccess('Mecanica Matutina') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/mecanica-matutina" className={getLinkClass("/mecanica-matutina")} title={isCompact ? "Mecánica Matutina" : undefined}>
               <Wrench className="w-4 h-4 flex-shrink-0" />
               {!isCompact && <span className="text-sm font-medium truncate">Mecánica Matutina</span>}
+            </NavLink>)}
+
+            {hasAccess('Diagramacion Lavadero') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/diagramacion-lavadero" className={getLinkClass("/diagramacion-lavadero")} title={isCompact ? "Diagramación Lavadero" : undefined}>
+              <Droplets className="w-4 h-4 flex-shrink-0 text-cyan-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Diagramación Lavadero</span>}
             </NavLink>)}
 
             {hasAccess('Control Mecanico') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/control-mecanico" className={getLinkClass("/control-mecanico")} title={isCompact ? "Control Mecánico" : undefined}>

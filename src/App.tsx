@@ -26,6 +26,8 @@ import AprobacionVacaciones from './pages/AprobacionVacaciones';
 import GestionRRHHVacaciones from './pages/GestionRRHHVacaciones';
 import ReportesVacaciones from './pages/ReportesVacaciones';
 import GestionPersonal from './pages/GestionPersonal';
+import DiagramacionLavadero from './pages/DiagramacionLavadero';
+import { LavaderoAccessGuard } from './components/LavaderoAccessGuard';
 
 function ProtectedRoute({ children, pantalla }: { children: React.ReactNode, pantalla: string }) {
   const { user, loading, hasAccess } = useAuth();
@@ -47,7 +49,7 @@ function ProtectedRoute({ children, pantalla }: { children: React.ReactNode, pan
     );
   }
 
-  return <>{children}</>;
+  return <LavaderoAccessGuard pantalla={pantalla}>{children}</LavaderoAccessGuard>;
 }
 
 function MainLayout({ children }: { children: React.ReactNode }) {
@@ -87,6 +89,8 @@ function DefaultRouteRedirect() {
       else if (roleDefaultPath === '/servicios-turisticos' && hasAccess('Servicios Turísticos')) hasPageAccess = true;
       else if (roleDefaultPath === '/servicios' && hasAccess('Servicios')) hasPageAccess = true;
       else if (roleDefaultPath === '/mecanica-matutina' && hasAccess('Mecanica Matutina')) hasPageAccess = true;
+      else if (roleDefaultPath === '/diagramacion-lavadero' && hasAccess('Diagramacion Lavadero')) hasPageAccess = true;
+      else if (roleDefaultPath === '/personal' && hasAccess('Gestion Personal')) hasPageAccess = true;
       else if (roleDefaultPath === '/control-mecanico' && hasAccess('Control Mecanico')) hasPageAccess = true;
       else if (roleDefaultPath === '/mis-controles' && hasAccess('Mis Controles')) hasPageAccess = true;
       else if (roleDefaultPath === '/auxilios' && hasAccess('Auxilios')) hasPageAccess = true;
@@ -148,6 +152,7 @@ export default function App() {
             <Route path="/registrar-firma" element={<ProtectedRoute pantalla="Registrar Firma"><RegistrarFirma /></ProtectedRoute>} />
             <Route path="/diagramacion" element={<ProtectedRoute pantalla="Diagramacion"><Diagramacion /></ProtectedRoute>} />
             <Route path="/mecanica-matutina" element={<ProtectedRoute pantalla="Mecanica Matutina"><MecanicaMatutina /></ProtectedRoute>} />
+            <Route path="/diagramacion-lavadero" element={<ProtectedRoute pantalla="Diagramacion Lavadero"><DiagramacionLavadero /></ProtectedRoute>} />
             <Route path="/checklist-salida" element={<ProtectedRoute pantalla="Checklist Salida"><ChecklistSalida /></ProtectedRoute>} />
             <Route path="/durante-viaje" element={<ProtectedRoute pantalla="Durante Viaje"><DuranteViaje /></ProtectedRoute>} />
             <Route path="/despues-viaje" element={<ProtectedRoute pantalla="Despues de Viaje"><DespuesViaje /></ProtectedRoute>} />
