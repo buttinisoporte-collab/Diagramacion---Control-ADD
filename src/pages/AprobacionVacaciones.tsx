@@ -129,7 +129,6 @@ export default function AprobacionVacaciones() {
       const esAdminTotal = user.rol === 'Administrador';
       let sectorOrigen = user.sector || '';
 
-      // Buscar sector de origen en tabla usuarios o en padrón si no viene en sesión
       if (!sectorOrigen) {
         const { data: userRow } = await supabase
           .from('usuarios')
@@ -151,7 +150,6 @@ export default function AprobacionVacaciones() {
         }
       }
 
-      // Los roles Jefatura, Diagramador, Planific-Mantenimiento (y Administrativo si tiene sector asignado) solo ven su propio sector
       const restringido = !esAdminTotal && (user.rol !== 'Administrativo' || Boolean(sectorOrigen));
       setEsJefeRestringido(restringido);
       setMiSectorUsuario(sectorOrigen);
@@ -159,10 +157,9 @@ export default function AprobacionVacaciones() {
         setSectorFiltro(sectorOrigen);
       }
 
-      // Cargar configuración de cupos, áreas, padrón y solicitudes
       const [configRes, areasRes, padronRes, solRes] = await Promise.all([
         supabase.from('vacaciones_configuracion').select('*'),
-        supabase.from('sectores_areas').select('*').eq('activo', true),
+        supabase.from('sectores_areas').select('*').order('sector').order('nombre'),
         supabase.from('vw_personal_completo').select('*').order('apellido_nombre'),
         supabase.from('vacaciones_solicitudes').select('*').order('created_at', { ascending: false })
       ]);
@@ -443,7 +440,7 @@ export default function AprobacionVacaciones() {
   const areasDelSectorVisible = Array.from(new Set([
     ...sectoresAreas
       .filter(sa => sectorActivo === 'Todos' || sa.sector === sectorActivo)
-      .map(sa => sa.area),
+      .map(sa => sa.nombre || sa.area),
     ...personalVisible.map(p => p.area || 'General'),
     ...solicitudesFiltradas.map(s => s.area || 'General')
   ])).filter(Boolean).sort();
@@ -454,8 +451,10 @@ export default function AprobacionVacaciones() {
     const paresEvaluar = new Map<string, { sector: string; area: string }>();
 
     sectoresAreas.forEach(sa => {
+      const areaNombre = sa.nombre || sa.area;
+      if (!areaNombre) return;
       if (!esJefeRestringido || sa.sector === miSectorUsuario) {
-        paresEvaluar.set(`${sa.sector}__${sa.area}`, { sector: sa.sector, area: sa.area });
+        paresEvaluar.set(`${sa.sector}__${areaNombre}`, { sector: sa.sector, area: areaNombre });
       }
     });
     personalVisible.forEach(p => {
@@ -481,7 +480,6 @@ export default function AprobacionVacaciones() {
       <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-5">
           
-          {/* Bloqueo de seguridad si un Jefe no tiene sector asignado */}
           {esJefeRestringido && !miSectorUsuario && !loading && (
             <div className="bg-red-50 border border-red-200 text-red-800 p-5 rounded-xl flex items-start gap-3">
               <ShieldAlert className="w-6 h-6 text-red-600 flex-shrink-0" />
@@ -492,7 +490,6 @@ export default function AprobacionVacaciones() {
             </div>
           )}
 
-          {/* Alerta informativa de Cupos faltantes */}
           {missingCuposAlert.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -510,7 +507,6 @@ export default function AprobacionVacaciones() {
             </div>
           )}
 
-          {/* Alertas Globales */}
           {mensaje && (
             <div className={`p-4 rounded-xl shadow-sm font-bold flex items-center gap-2 ${
               mensaje.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'
@@ -520,7 +516,6 @@ export default function AprobacionVacaciones() {
             </div>
           )}
 
-          {/* Panel Superior y Filtros */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-600">
@@ -539,7 +534,6 @@ export default function AprobacionVacaciones() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              {/* Subtabs */}
               <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
                 <button
                   onClick={() => setActiveSubTab('solicitudes')}
@@ -584,7 +578,6 @@ export default function AprobacionVacaciones() {
             </div>
           </div>
 
-          {/* SUBTAB 1: SOLICITUDES */}
           {activeSubTab === 'solicitudes' && (
             <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden min-h-[400px]">
               <div className="overflow-x-auto">
@@ -736,7 +729,6 @@ export default function AprobacionVacaciones() {
             </div>
           )}
 
-          {/* SUBTAB 2: PERSONAL DE MI SECTOR AGRUPADO POR ÁREAS */}
           {activeSubTab === 'personal' && (
             <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden min-h-[400px]">
               <div className="px-5 py-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
