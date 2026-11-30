@@ -18,6 +18,26 @@ export default function TrazabilidadModal({
 
   const events = [...(objeto.trazabilidad || [])].reverse();
 
+  function formatFecha(fecha: any) {
+    if (!fecha) return 'No cargada';
+
+    if (typeof fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      const [year, month, day] = fecha.split('-');
+      return `${day}/${month}/${year}`;
+    }
+
+    const date = new Date(fecha);
+    if (Number.isNaN(date.getTime())) return 'No cargada';
+
+    return date.toLocaleString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-xs">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[92vh]">
@@ -47,7 +67,9 @@ export default function TrazabilidadModal({
           {/* Objeto Info card */}
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <span className="text-sm font-bold text-slate-800">{objeto.descripcion}</span>
+              <span className="text-sm font-bold text-slate-800">
+                      {colaborador.fecha_ingreso ? formatFecha(colaborador.fecha_ingreso) : 'No cargada'}
+              </span>
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                 objeto.estado === 'Encontrado' ? 'bg-blue-100 text-blue-800' :
                 objeto.estado === 'Enviado' ? 'bg-amber-100 text-amber-800' :

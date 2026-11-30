@@ -21,13 +21,17 @@ import {
   UserCheck,
   Package,
   QrCode,
-  PenTool
+  PenTool,
+  FileSpreadsheet,
+  Droplets,
+  Sparkles
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSidebar } from '../context/SidebarContext';
 import { useAuth } from '../context/AuthContext';
 import { LogOut } from 'lucide-react';
+import { getActiveLavaderoShiftForUser } from '../lib/lavaderoService';
 
 
 export default function Sidebar() {
@@ -61,6 +65,21 @@ export default function Sidebar() {
   const isCompact = mode === 'compact';
 
   const location = useLocation();
+  const [isDiagramadoLavadero, setIsDiagramadoLavadero] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function checkLavaderoShift() {
+      if (!user) {
+        if (active) setIsDiagramadoLavadero(false);
+        return;
+      }
+      const res = await getActiveLavaderoShiftForUser(user);
+      if (active) setIsDiagramadoLavadero(res.isDiagramadoAhora);
+    }
+    checkLavaderoShift();
+    return () => { active = false; };
+  }, [user, location.pathname]);
 
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     operaciones: false,
@@ -273,6 +292,16 @@ export default function Sidebar() {
               {!isCompact && <span className="text-sm font-medium truncate">Mecánica Matutina</span>}
             </NavLink>)}
 
+            {hasAccess('Diagramacion Lavadero') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/diagramacion-lavadero" className={getLinkClass("/diagramacion-lavadero")} title={isCompact ? "Diagramación Lavadero" : undefined}>
+              <Droplets className="w-4 h-4 flex-shrink-0 text-cyan-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Diagramación Lavadero</span>}
+            </NavLink>)}
+
+            {isDiagramadoLavadero && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/control-limpieza" className={getLinkClass("/control-limpieza")} title={isCompact ? "Control de Limpieza" : undefined}>
+              <Sparkles className="w-4 h-4 flex-shrink-0 text-cyan-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Control de Limpieza</span>}
+            </NavLink>)}
+
             {hasAccess('Control Mecanico') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/control-mecanico" className={getLinkClass("/control-mecanico")} title={isCompact ? "Control Mecánico" : undefined}>
               <ClipboardCheck className="w-4 h-4 flex-shrink-0" />
               {!isCompact && <span className="text-sm font-medium truncate">Control Mecánico</span>}
@@ -310,6 +339,14 @@ export default function Sidebar() {
 
         {renderSection('conductor', 'Personal', (
           <>
+            {hasAccess("Mis Vacaciones") && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/mis-vacaciones" className={getLinkClass("/mis-vacaciones")} title={isCompact ? "Mis Vacaciones" : undefined}>
+              <CalendarCheck className="w-4 h-4 flex-shrink-0 text-amber-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Mis Vacaciones</span>}
+            </NavLink>)}
+            {hasAccess("Aprobacion Vacaciones") && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/aprobacion-vacaciones" className={getLinkClass("/aprobacion-vacaciones")} title={isCompact ? "Aprobación Vacaciones" : undefined}>
+              <UserCheck className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Aprob. Jefatura</span>}
+            </NavLink>)}
             {hasAccess("Registrar Firma") && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/registrar-firma" className={getLinkClass("/registrar-firma")} title={isCompact ? "Registrar Firma" : undefined}>
               <PenTool className="w-4 h-4 flex-shrink-0" />
               {!isCompact && <span className="text-sm font-medium truncate">Registrar Firma</span>}
@@ -338,6 +375,18 @@ export default function Sidebar() {
 
         {renderSection('administracion', 'Administración', (
           <>
+            {hasAccess('Gestion Personal') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/personal" className={getLinkClass("/personal")} title={isCompact ? "Gestión de Personal" : undefined}>
+              <Users className="w-4 h-4 flex-shrink-0 text-blue-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Gestión de Personal</span>}
+            </NavLink>)}
+            {hasAccess('Gestion RRHH Vacaciones') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/rrhh-vacaciones" className={getLinkClass("/rrhh-vacaciones")} title={isCompact ? "Gestión RRHH Vacaciones" : undefined}>
+              <Users className="w-4 h-4 flex-shrink-0 text-purple-400" />
+              {!isCompact && <span className="text-sm font-medium truncate">Gestión RRHH Vacaciones</span>}
+            </NavLink>)}
+            {hasAccess('Reportes Vacaciones') && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/reportes-vacaciones" className={getLinkClass("/reportes-vacaciones")} title={isCompact ? "Reportes Vacaciones" : undefined}>
+              <FileSpreadsheet className="w-4 h-4 flex-shrink-0 text-emerald-500" />
+              {!isCompact && <span className="text-sm font-medium truncate">Reporte Liq. Vacaciones</span>}
+            </NavLink>)}
             {(hasAccess('Reportes') || hasAccess('Reportes - Mecanica') || hasAccess('Reportes - Presentacion') || hasAccess('Reportes - Operaciones') || hasAccess('Reportes - Generales')) && (<NavLink onClick={() => window.innerWidth < 768 && setMode("hidden")} to="/reportes" className={getLinkClass("/reportes")} title={isCompact ? "Reportes" : undefined}>
               <FileText className="w-4 h-4 flex-shrink-0" />
               {!isCompact && <span className="text-sm font-medium truncate">Reportes</span>}

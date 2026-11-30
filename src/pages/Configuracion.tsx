@@ -1,13 +1,15 @@
 import Header from '../components/Header';
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
-import { X, Search, Filter, Plus, Clipboard, Shield, UserCheck, Wrench, Trash2, Clock } from 'lucide-react';
+import { X, Search, Filter, Plus, Clipboard, Shield, UserCheck, Wrench, Trash2, Clock, AlertTriangle, CheckCircle2, Power, Layers, Save } from 'lucide-react';
 import { getDefaultPermiso } from '../context/AuthContext';
 import { useSearchParams } from 'react-router-dom';
 
 const TABS = [
   'Usuarios',
+  'ABM Roles',
   'Roles',
+  'Cupos Vacaciones',
   'Nómina Conductores',
   'Nómina Mecánicos',
   'Flota Activa',
@@ -20,8 +22,59 @@ const TABS = [
 
 const DISPLAY_TABS = [
   'Usuarios',
+  'ABM Roles',
   'Roles',
+  'Cupos Vacaciones',
   'Ajustes Generales'
+];
+
+const SECTORES_PRINCIPALES = [
+  'TRÁFICO',
+  'MANTENIMIENTO',
+  'ADMINISTRACIÓN Y FINANZAS',
+  'CAPITAL HUMANO',
+  'COMPRAS Y DEPÓSITO'
+];
+
+const ALL_PANTALLAS: { key: string; label: string; categoria: string }[] = [
+  { key: 'Garita', label: 'Control Garita', categoria: 'Operaciones' },
+  { key: 'Objetos Perdidos', label: 'Objetos Perdidos', categoria: 'Operaciones' },
+  { key: 'Comunicador', label: 'Comunicador de Turnos', categoria: 'Operaciones' },
+  { key: 'Diagramacion', label: 'Diagramación', categoria: 'Operaciones' },
+  { key: 'Servicios Turísticos', label: 'Servicios Turísticos', categoria: 'Operaciones' },
+  { key: 'Servicios', label: 'Servicios Regulares', categoria: 'Operaciones' },
+  { key: 'Mecanica Matutina', label: 'Mecánica Matutina', categoria: 'Mantenimiento' },
+  { key: 'Diagramacion Lavadero', label: 'Diagramación Lavadero', categoria: 'Mantenimiento' },
+  { key: 'Control Limpieza', label: 'Control de Limpieza de Unidades', categoria: 'Mantenimiento' },
+  { key: 'Control Mecanico', label: 'Control Mecánico', categoria: 'Mantenimiento' },
+  { key: 'Mis Controles', label: 'Mis Controles', categoria: 'Mantenimiento' },
+  { key: 'Auxilios', label: 'Auxilios (Mantenimiento)', categoria: 'Mantenimiento' },
+  { key: 'SGC Auxilios', label: 'SGC Auxilios', categoria: 'Mantenimiento' },
+  { key: 'Checklist Salida', label: 'Checklist Salida', categoria: 'Personal' },
+  { key: 'Durante Viaje', label: 'Durante Viaje', categoria: 'Personal' },
+  { key: 'Despues de Viaje', label: 'Después del Viaje', categoria: 'Personal' },
+  { key: 'Registrar Firma', label: 'Registrar Firma / QR', categoria: 'Personal' },
+  { key: 'Mis Vacaciones', label: 'Mis Vacaciones (Empleado)', categoria: 'Vacaciones' },
+  { key: 'Aprobacion Vacaciones', label: 'Aprobación Vacaciones (Jefatura)', categoria: 'Vacaciones' },
+  { key: 'Gestion RRHH Vacaciones', label: 'Gestión RRHH Vacaciones', categoria: 'Vacaciones' },
+  { key: 'Reportes Vacaciones', label: 'Reporte Liquidación Vacaciones', categoria: 'Vacaciones' },
+  { key: 'Reportes - Generales', label: 'Reportes - Generales', categoria: 'Administración' },
+  { key: 'Reportes - Presentacion', label: 'Reportes - Presentación', categoria: 'Administración' },
+  { key: 'Reportes - Mecanica', label: 'Reportes - Mecánica', categoria: 'Administración' },
+{ key: 'Reportes - Operaciones', label: 'Reportes - Operaciones', categoria: 'Administración' },
+  { key: 'Gestion Personal', label: 'Gestión de Personal', categoria: 'Administración' },
+  { key: 'Configuracion', label: 'Configuración / ABM', categoria: 'Administración' },
+];
+
+const DEFAULT_ROLES_SISTEMA = [
+  { nombre: 'Administrador', descripcion: 'Acceso total al sistema', estado: 'Activo' },
+  { nombre: 'Administrativo', descripcion: 'Gestión administrativa y RRHH', estado: 'Activo' },
+  { nombre: 'Jefatura', descripcion: 'Jefe de Sector: gestiona personal y vacaciones de las áreas de su sector', estado: 'Activo' },
+  { nombre: 'Diagramador', descripcion: 'Diagramación operativa', estado: 'Activo' },
+  { nombre: 'Garita', descripcion: 'Control en garita', estado: 'Activo' },
+  { nombre: 'Planific-Mantenimiento', descripcion: 'Planificación de mantenimiento', estado: 'Activo' },
+  { nombre: 'Mecanico', descripcion: 'Personal de taller', estado: 'Activo' },
+  { nombre: 'Conductor', descripcion: 'Personal de conducción', estado: 'Activo' }
 ];
 
 const MOVED_TABS_OPERACIONES = [
@@ -45,6 +98,8 @@ const PATHS_OPTIONS = [
   { label: 'Servicios Turísticos', value: '/servicios-turisticos' },
   { label: 'Servicios Regulares', value: '/servicios' },
   { label: 'Mecánica Matutina', value: '/mecanica-matutina' },
+  { label: 'Diagramación Lavadero', value: '/diagramacion-lavadero' },
+  { label: 'Control de Limpieza de Unidades', value: '/control-limpieza' },
   { label: 'Control Mecánico', value: '/control-mecanico' },
   { label: 'Mis Controles', value: '/mis-controles' },
   { label: 'Auxilios', value: '/auxilios' },
@@ -52,7 +107,12 @@ const PATHS_OPTIONS = [
   { label: 'Checklist Salida', value: '/checklist-salida' },
   { label: 'Durante Viaje', value: '/durante-viaje' },
   { label: 'Después del Viaje', value: '/despues-viaje' },
+  { label: 'Mis Vacaciones', value: '/mis-vacaciones' },
+  { label: 'Aprobación Vacaciones (Jefatura)', value: '/aprobacion-vacaciones' },
+  { label: 'Gestión RRHH Vacaciones', value: '/rrhh-vacaciones' },
+  { label: 'Reporte Liquidación Vacaciones', value: '/reportes-vacaciones' },
   { label: 'Reportes', value: '/reportes' },
+  { label: 'Gestión de Personal', value: '/personal' },
   { label: 'Configuración / ABM (General)', value: '/configuracion' },
   { label: 'Turnos', value: '/configuracion?tab=Turnos' },
   { label: 'Etapas', value: '/configuracion?tab=Etapas de Servicios' },
@@ -65,8 +125,9 @@ const PATHS_OPTIONS = [
 
 const TABLE_MAP: Record<string, string> = {
   'usuarios': 'usuarios',
-  'nómina conductores': 'nomina_conductores',
-  'nómina mecánicos': 'nomina_mecanicos',
+  'cupos vacaciones': 'vacaciones_configuracion',
+  'nómina conductores': 'nomina_trafico',
+  'nómina mecánicos': 'nomina_mantenimiento',
   'flota activa': 'flota_activa',
   'temporadas': 'temporadas',
   'turnos': 'turnos',
@@ -75,9 +136,10 @@ const TABLE_MAP: Record<string, string> = {
 };
 
 const PHYSICAL_COLUMNS: Record<string, string[]> = {
-  usuarios: ['id', 'usuario', 'contrasena', 'nombre_apellido', 'dni', 'rol', 'estado'],
-  nomina_conductores: ['id_conductor', 'legajo', 'apellido_nombre', 'empresa', 'dni', 'licencia_conducir'],
-  nomina_mecanicos: ['id_mecanico', 'legajo', 'apellido_nombre', 'empresa', 'dni'],
+  usuarios: ['id', 'usuario', 'contrasena', 'nombre_apellido', 'dni', 'rol', 'sector', 'area', 'estado'],
+  vacaciones_configuracion: ['id', 'sector', 'area', 'cupo_maximo'],
+  nomina_trafico: ['id_conductor', 'legajo', 'apellido_nombre', 'empresa', 'dni', 'licencia_conducir', 'area', 'fecha_ingreso'],
+  nomina_mantenimiento: ['id_mecanico', 'legajo', 'apellido_nombre', 'empresa', 'dni', 'area', 'fecha_ingreso'],
   flota_activa: ['id_unidad', 'grupo', 'unidad', 'patente', 'categoria', 'empresa', 'fecha_alta', 'ano_modelo', 'carroceria', 'modelo_carroceria', 'marca_motor', 'serie_motor', 'marca_chasis', 'serie_chasis', 'ejes', 'pisos', 'capacidad_tanque', 'tipo_combustible', 'urea', 'transmision', 'asientos'],
   temporadas: ['id_temporada', 'nombre', 'fecha_inicio', 'fecha_fin'],
   turnos: ['id_turno', 'cod_turno', 'grupo', 'frecuencia', 'turno', 'tipo_turno', 'salida', 'hora_presentacion', 'hora_salida_base', 'hora_inicio', 'hora_fin', 'hora_llegada_base', 'llegada', 'id_temporada', 'vueltas'],
@@ -91,21 +153,32 @@ const SCHEMAS: Record<string, any[]> = {
     { name: 'contrasena', label: 'Contraseña', type: 'password', required: true, help: 'Por defecto será 123456 si se blanquea' },
     { name: 'nombre_apellido', label: 'Nombre y Apellido', type: 'text', required: true, help: 'Ej. Juan Pérez' },
     { name: 'dni', label: 'DNI', type: 'text', help: 'Sin puntos' },
-    { name: 'rol', label: 'Rol', type: 'select', options: ['Administrador', 'Administrativo', 'Diagramador', 'Garita', 'Planific-Mantenimiento', 'Mecanico', 'Conductor'] },
+    { name: 'rol', label: 'Rol', type: 'select', options: ['Administrador', 'Administrativo', 'Jefatura', 'Diagramador', 'Garita', 'Planific-Mantenimiento', 'Mecanico', 'Conductor'] },
+    { name: 'sector', label: 'Sector de Origen', type: 'select', options: SECTORES_PRINCIPALES, help: 'Requerido para rol Jefatura (define qué personal visualiza)' },
+    { name: 'area', label: 'Área', type: 'text', help: 'Área dentro del sector (opcional)' },
     { name: 'estado', label: 'Estado', type: 'select', options: ['Activo', 'Inactivo'] }
   ],
-  nomina_conductores: [
+  vacaciones_configuracion: [
+    { name: 'sector', label: 'Sector Operativo', type: 'select', options: SECTORES_PRINCIPALES, required: true },
+    { name: 'area', label: 'Área', type: 'text', required: true },
+    { name: 'cupo_maximo', label: 'Cupo Máximo Simultáneo', type: 'number', required: true, help: 'Cantidad máxima de empleados de esta área de vacaciones al mismo tiempo.' }
+  ],
+  nomina_trafico: [
     { name: 'legajo', label: 'Legajo', type: 'text', required: true, help: 'N° de Legajo interno' },
     { name: 'apellido_nombre', label: 'Apellido y Nombre', type: 'text', required: true },
+    { name: 'area', label: 'Área', type: 'text', help: 'Inspección, Conducción, Auxiliar, Jefatura, Soporte Técnico' },
     { name: 'empresa', label: 'Empresa', type: 'text', help: 'Empresa a la que pertenece' },
     { name: 'dni', label: 'DNI', type: 'text', help: 'Sin puntos. Se usará como Usuario/Contraseña.' },
+    { name: 'fecha_ingreso', label: 'Fecha Ingreso', type: 'date' },
     { name: 'licencia_conducir', label: 'Licencia de Conducir', type: 'text', help: 'N° de licencia' }
   ],
-  nomina_mecanicos: [
+  nomina_mantenimiento: [
     { name: 'legajo', label: 'Legajo', type: 'text', required: true, help: 'N° de Legajo interno' },
     { name: 'apellido_nombre', label: 'Apellido y Nombre', type: 'text', required: true },
+    { name: 'area', label: 'Área', type: 'text', help: 'Jefatura, Planificación, Mecánica, Carrocería, Electricidad, Gomería, Lavadero' },
     { name: 'empresa', label: 'Empresa', type: 'text', help: 'Empresa a la que pertenece' },
-    { name: 'dni', label: 'DNI', type: 'text', help: 'Sin puntos. Se usará como Usuario/Contraseña.' }
+    { name: 'dni', label: 'DNI', type: 'text', help: 'Sin puntos. Se usará como Usuario/Contraseña.' },
+    { name: 'fecha_ingreso', label: 'Fecha Ingreso', type: 'date' }
   ],
   flota_activa: [
     { name: 'grupo', label: 'Grupo', type: 'text', help: 'Ej. Grupo 1' },
@@ -162,18 +235,22 @@ const SCHEMAS: Record<string, any[]> = {
 };
 
 const COLUMN_ALIASES: Record<string, Record<string, string>> = {
-  nomina_conductores: {
+  nomina_trafico: {
     'legajo': 'legajo', 'leg': 'legajo', 'nro': 'legajo', 'id': 'legajo', 'nro legajo': 'legajo', 'n° legajo': 'legajo',
     'apellido y nombre': 'apellido_nombre', 'apellido_nombre': 'apellido_nombre', 'nombre': 'apellido_nombre', 'nombre y apellido': 'apellido_nombre', 'conductor': 'apellido_nombre', 'chofer': 'apellido_nombre',
+    'area': 'area', 'área': 'area',
     'empresa': 'empresa', 'emp': 'empresa',
     'dni': 'dni', 'documento': 'dni', 'cuil': 'dni',
+    'fecha_ingreso': 'fecha_ingreso', 'fecha ingreso': 'fecha_ingreso', 'ingreso': 'fecha_ingreso',
     'licencia': 'licencia_conducir', 'licencia_conducir': 'licencia_conducir', 'carnet': 'licencia_conducir'
   },
-  nomina_mecanicos: {
+  nomina_mantenimiento: {
     'legajo': 'legajo', 'leg': 'legajo', 'nro': 'legajo', 'id': 'legajo', 'nro legajo': 'legajo', 'n° legajo': 'legajo',
     'apellido y nombre': 'apellido_nombre', 'apellido_nombre': 'apellido_nombre', 'nombre': 'apellido_nombre', 'nombre y apellido': 'apellido_nombre', 'mecanico': 'apellido_nombre',
+    'area': 'area', 'área': 'area',
     'empresa': 'empresa', 'emp': 'empresa',
-    'dni': 'dni', 'documento': 'dni', 'cuil': 'dni'
+    'dni': 'dni', 'documento': 'dni', 'cuil': 'dni',
+    'fecha_ingreso': 'fecha_ingreso', 'fecha ingreso': 'fecha_ingreso', 'ingreso': 'fecha_ingreso'
   },
   flota_activa: {
     'grupo': 'grupo',
@@ -204,6 +281,10 @@ const COLUMN_ALIASES: Record<string, Record<string, string>> = {
     'dni': 'dni', 'documento': 'dni',
     'rol': 'rol',
     'estado': 'estado'
+  },
+  vacaciones_configuracion: {
+    'sector': 'sector', 'area': 'sector', 'departamento': 'sector',
+    'cupo_maximo': 'cupo_maximo', 'cupo maximo': 'cupo_maximo', 'cupo': 'cupo_maximo', 'maximo': 'cupo_maximo'
   },
   temporadas: {
     'nombre': 'nombre', 'temporada': 'nombre',
@@ -314,8 +395,8 @@ function splitPayload(table: string, fullData: any) {
 function getTablePrimaryKey(table: string): string {
   switch (table) {
     case 'flota_activa': return 'id_unidad';
-    case 'nomina_conductores': return 'id_conductor';
-    case 'nomina_mecanicos': return 'id_mecanico';
+    case 'nomina_trafico': return 'id_conductor';
+    case 'nomina_mantenimiento': return 'id_mecanico';
     case 'usuarios': return 'id';
     case 'turnos': return 'id_turno';
     case 'temporadas': return 'id_temporada';
@@ -334,7 +415,7 @@ function findMatchingRow(table: string, payload: any, dbRows: any[]) {
       (payload.unidad && r.unidad && norm(payload.unidad) === norm(r.unidad))
     );
   }
-  if (table === 'nomina_conductores' || table === 'nomina_mecanicos') {
+  if (table === 'nomina_trafico' || table === 'nomina_mantenimiento') {
     return dbRows.find(r => 
       (payload.legajo && r.legajo && norm(payload.legajo) === norm(r.legajo)) ||
       (payload.dni && r.dni && norm(payload.dni) === norm(r.dni))
@@ -345,6 +426,9 @@ function findMatchingRow(table: string, payload: any, dbRows: any[]) {
       (payload.usuario && r.usuario && norm(payload.usuario) === norm(r.usuario)) ||
       (payload.dni && r.dni && norm(payload.dni) === norm(r.dni))
     );
+  }
+  if (table === 'vacaciones_configuracion') {
+    return dbRows.find(r => payload.sector && r.sector && norm(payload.sector) === norm(r.sector) && norm(payload.area || 'General') === norm(r.area || 'General'));
   }
   if (table === 'turnos') {
     return dbRows.find(r => payload.cod_turno && r.cod_turno && norm(payload.cod_turno) === norm(r.cod_turno));
@@ -452,6 +536,21 @@ export default function Configuracion() {
   const [isPasting, setIsPasting] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [rolesPermisos, setRolesPermisos] = useState<any[]>([]);
+  const [rolesSistema, setRolesSistema] = useState<any[]>(DEFAULT_ROLES_SISTEMA);
+  const [selectedRolePermiso, setSelectedRolePermiso] = useState<string>('Jefatura');
+  const [nuevoRolNombre, setNuevoRolNombre] = useState('');
+  const [nuevoRolDesc, setNuevoRolDesc] = useState('');
+  const [editandoRol, setEditandoRol] = useState<any>(null);
+
+  // Estados para Cupos por Sector y Área
+  const [sectoresAreas, setSectoresAreas] = useState<any[]>([]);
+  const [vacacionesConfig, setVacacionesConfig] = useState<any[]>([]);
+  const [personalPadron, setPersonalPadron] = useState<any[]>([]);
+  const [cupoEdits, setCupoEdits] = useState<Record<string, string>>({});
+  const [nuevaAreaSector, setNuevaAreaSector] = useState<string>(SECTORES_PRINCIPALES[0]);
+  const [nuevaAreaNombre, setNuevaAreaNombre] = useState<string>('');
+  const [nuevaAreaCupo, setNuevaAreaCupo] = useState<string>('1');
+
   const [forceHasHeader, setForceHasHeader] = useState<boolean | null>(null);
   
   // Search & Filters state
@@ -622,10 +721,21 @@ export default function Configuracion() {
 
   const tableName = TABLE_MAP[activeTab.toLowerCase()];
   
-  // Dynamic Schema for turnos to populate season options
   const currentSchema = useMemo(() => {
     const base = SCHEMAS[tableName];
     if (!base) return [];
+    if (tableName === 'usuarios') {
+      const activeRoleNames = rolesSistema.filter(r => r.estado === 'Activo').map(r => r.nombre);
+      return base.map(f => {
+        if (f.name === 'rol') {
+          return {
+            ...f,
+            options: activeRoleNames.length > 0 ? activeRoleNames : DEFAULT_ROLES_SISTEMA.map(r => r.nombre)
+          };
+        }
+        return f;
+      });
+    }
     if (tableName === 'turnos') {
       const seasonNames = temporadasList.map(t => t.nombre).filter(Boolean);
       return base.map(f => {
@@ -640,9 +750,68 @@ export default function Configuracion() {
       });
     }
     return base;
-  }, [tableName, temporadasList]);
+  }, [tableName, temporadasList, rolesSistema]);
 
-  // Load Seasons list once for select options
+  async function loadRolesSistema() {
+    let loaded: any[] = [];
+    if (supabase) {
+      const { data, error } = await supabase.from('roles_sistema').select('*').order('nombre');
+      if (!error && data && data.length > 0) {
+        loaded = data;
+        localStorage.setItem('app_roles_sistema', JSON.stringify(data));
+      }
+    }
+    if (loaded.length === 0) {
+      try {
+        const local = localStorage.getItem('app_roles_sistema');
+        loaded = local ? JSON.parse(local) : DEFAULT_ROLES_SISTEMA;
+      } catch {
+        loaded = DEFAULT_ROLES_SISTEMA;
+      }
+    }
+    setRolesSistema(loaded);
+    const nonAdminActive = loaded.filter(r => r.nombre !== 'Administrador' && r.estado === 'Activo');
+    if (nonAdminActive.length > 0 && !nonAdminActive.some(r => r.nombre === selectedRolePermiso)) {
+      setSelectedRolePermiso(nonAdminActive[0].nombre);
+    }
+  }
+
+  async function loadCuposYAreas() {
+    setLoading(true);
+    try {
+      let areasRes: any[] = [];
+      let configRes: any[] = [];
+      let padronRes: any[] = [];
+
+      if (supabase) {
+        const [aR, cR, pR] = await Promise.all([
+          supabase.from('sectores_areas').select('*').order('sector').order('nombre'),
+          supabase.from('vacaciones_configuracion').select('*'),
+          supabase.from('vw_personal_completo').select('sector, area')
+        ]);
+
+        if (aR.data) areasRes = aR.data;
+        if (cR.data) configRes = cR.data;
+        if (pR.data) padronRes = pR.data;
+      }
+
+      setSectoresAreas(areasRes);
+      setVacacionesConfig(configRes);
+      setPersonalPadron(padronRes);
+
+      const edits: Record<string, string> = {};
+      configRes.forEach((c: any) => {
+        const key = `${c.sector}__${c.area || 'General'}`;
+        edits[key] = c.cupo_maximo !== null && c.cupo_maximo !== undefined ? String(c.cupo_maximo) : '';
+      });
+      setCupoEdits(edits);
+    } catch (e) {
+      console.error('Error cargando cupos y áreas:', e);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
     async function loadSeasons() {
       const { data: res } = await supabase.from('temporadas').select('*');
@@ -670,10 +839,15 @@ export default function Configuracion() {
     }
     loadSeasons();
     loadServiciosRegulares();
+    loadRolesSistema();
   }, []);
 
   useEffect(() => {
-    if (tableName) {
+    if (activeTab === 'Cupos Vacaciones') {
+      loadCuposYAreas();
+    } else if (activeTab === 'ABM Roles') {
+      loadRolesSistema();
+    } else if (activeTab === 'Roles' || tableName) {
       fetchData();
       setIsPasting(false);
       setPasteText('');
@@ -689,6 +863,7 @@ export default function Configuracion() {
   async function fetchData() {
     setLoading(true);
     if (activeTab === 'Roles') {
+      await loadRolesSistema();
       const { data, error } = await supabase.from('roles_permisos').select('*');
       let loaded = [];
       if (!error && data && data.length > 0) {
@@ -827,8 +1002,8 @@ export default function Configuracion() {
        savedRow = inserted ? inserted[0] : null;
        
        // Auto-create user for mechanics and drivers
-       if (!error && (tableName === 'nomina_conductores' || tableName === 'nomina_mecanicos')) {
-         const rol = tableName === 'nomina_conductores' ? 'Conductor' : 'Mecanico';
+       if (!error && (tableName === 'nomina_trafico' || tableName === 'nomina_mantenimiento')) {
+         const rol = tableName === 'nomina_trafico' ? 'Conductor' : 'Mecanico';
          const defaultUser = fullData.dni || fullData.legajo;
          await supabase.from('usuarios').insert([{
            usuario: defaultUser,
@@ -954,8 +1129,8 @@ export default function Configuracion() {
     saveExtStore(tableName, extStore);
 
     // Auto-create user accounts if drivers or mechanics
-    if (tableName === 'nomina_conductores' || tableName === 'nomina_mecanicos') {
-      const rol = tableName === 'nomina_conductores' ? 'Conductor' : 'Mecanico';
+    if (tableName === 'nomina_trafico' || tableName === 'nomina_mantenimiento') {
+      const rol = tableName === 'nomina_trafico' ? 'Conductor' : 'Mecanico';
       const userInserts = parsed.inserts
         .map(item => {
           const defaultUser = item.dni || item.legajo;
@@ -1080,8 +1255,8 @@ export default function Configuracion() {
     setLoading(true);
     try {
       if (activeTab === 'Roles') {
-        const allRoles = ['Administrador', 'Administrativo', 'Diagramador', 'Garita', 'Planific-Mantenimiento', 'Mecanico', 'Conductor'];
-        const allPantallas = ['Garita', 'Diagramacion', 'Servicios Turísticos', 'Servicios', 'Mecanica Matutina', 'Checklist Salida', 'Durante Viaje', 'Despues de Viaje', 'Control Mecanico', 'Mis Controles', 'Configuracion', 'Reportes - Generales', 'Reportes - Presentacion', 'Reportes - Mecanica', 'Reportes - Operaciones', 'Auxilios', 'SGC Auxilios'];
+        const allRoles = rolesSistema.map(r => r.nombre);
+        const allPantallas = ALL_PANTALLAS.map(p => p.key);
 
         const rowsToUpsert = [];
         for (const r of allRoles) {
@@ -1096,23 +1271,131 @@ export default function Configuracion() {
           }
         }
 
-        const { error } = await supabase
-          .from('roles_permisos')
-          .upsert(rowsToUpsert, { onConflict: 'rol,pantalla' });
-
-        if (error) {
-          throw error;
+        if (supabase) {
+          const { error } = await supabase
+            .from('roles_permisos')
+            .upsert(rowsToUpsert, { onConflict: 'rol,pantalla' });
+          if (error) console.warn('Supabase roles_permisos upsert:', error.message);
         }
 
         localStorage.setItem('app_roles_permisos', JSON.stringify(rowsToUpsert));
         setRolesPermisos(rowsToUpsert);
-        alert('Permisos guardados correctamente en la base de datos.');
+        alert('Permisos guardados correctamente.');
       } else if (activeTab === 'Ajustes Generales') {
         saveAjustes();
       }
     } catch (err: any) {
       console.error('Error al guardar cambios:', err);
       alert('Error al guardar cambios: ' + (err.message || err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCrearOEditarRol = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const nombreLimpio = nuevoRolNombre.trim();
+    if (!nombreLimpio) return;
+
+    setLoading(true);
+    try {
+      let nextRoles = [...rolesSistema];
+      if (editandoRol) {
+        if (supabase) {
+          await supabase.from('roles_sistema').update({ descripcion: nuevoRolDesc.trim() }).eq('nombre', editandoRol.nombre);
+        }
+        nextRoles = nextRoles.map(r => r.nombre === editandoRol.nombre ? { ...r, descripcion: nuevoRolDesc.trim() } : r);
+        setEditandoRol(null);
+      } else {
+        if (nextRoles.some(r => r.nombre.toLowerCase() === nombreLimpio.toLowerCase())) {
+          alert('Ya existe un rol con ese nombre.');
+          setLoading(false);
+          return;
+        }
+        const nuevo = { nombre: nombreLimpio, descripcion: nuevoRolDesc.trim(), estado: 'Activo' };
+        if (supabase) {
+          const { data: ins } = await supabase.from('roles_sistema').insert([nuevo]).select().maybeSingle();
+          nextRoles.push(ins || nuevo);
+        } else {
+          nextRoles.push(nuevo);
+        }
+      }
+      setRolesSistema(nextRoles);
+      localStorage.setItem('app_roles_sistema', JSON.stringify(nextRoles));
+      setNuevoRolNombre('');
+      setNuevoRolDesc('');
+    } catch (err: any) {
+      alert('Error al guardar rol: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleToggleEstadoRol = async (rolObj: any) => {
+    if (rolObj.nombre === 'Administrador') {
+      alert('El rol Administrador no puede deshabilitarse.');
+      return;
+    }
+    const nuevoEstado = rolObj.estado === 'Activo' ? 'Inactivo' : 'Activo';
+    setLoading(true);
+    try {
+      if (supabase) {
+        await supabase.from('roles_sistema').update({ estado: nuevoEstado }).eq('nombre', rolObj.nombre);
+      }
+      const nextRoles = rolesSistema.map(r => r.nombre === rolObj.nombre ? { ...r, estado: nuevoEstado } : r);
+      setRolesSistema(nextRoles);
+      localStorage.setItem('app_roles_sistema', JSON.stringify(nextRoles));
+    } catch (err: any) {
+      alert('Error actualizando rol: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAgregarArea = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const areaLimpia = nuevaAreaNombre.trim();
+    const cupoNum = parseInt(nuevaAreaCupo, 10);
+    if (!areaLimpia) return;
+
+    setLoading(true);
+    try {
+      if (supabase) {
+        await supabase.from('sectores_areas').upsert({ sector: nuevaAreaSector, nombre: areaLimpia }, { onConflict: 'sector,nombre' });
+        if (!isNaN(cupoNum) && cupoNum > 0) {
+          await supabase.from('vacaciones_configuracion').upsert({ sector: nuevaAreaSector, area: areaLimpia, cupo_maximo: cupoNum, updated_at: new Date().toISOString() }, { onConflict: 'sector,area' });
+        }
+      }
+      setNuevaAreaNombre('');
+      setNuevaAreaCupo('1');
+      await loadCuposYAreas();
+    } catch (err: any) {
+      alert('Error agregando área: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGuardarCupoArea = async (sector: string, area: string) => {
+    const key = `${sector}__${area}`;
+    const cupoVal = parseInt(cupoEdits[key] || '', 10);
+    if (isNaN(cupoVal) || cupoVal < 0) {
+      alert('Ingrese un número válido para el cupo máximo.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (supabase) {
+        await supabase.from('sectores_areas').upsert({ sector, nombre: area }, { onConflict: 'sector,nombre' });
+        const { error } = await supabase
+          .from('vacaciones_configuracion')
+          .upsert({ sector, area, cupo_maximo: cupoVal, updated_at: new Date().toISOString() }, { onConflict: 'sector,area' });
+        if (error) throw error;
+      }
+      await loadCuposYAreas();
+    } catch (err: any) {
+      alert('Error guardando cupo: ' + err.message);
     } finally {
       setLoading(false);
     }
@@ -1170,7 +1453,7 @@ export default function Configuracion() {
                <div>
                  <h3 className="text-lg font-bold text-slate-800 capitalize flex items-center gap-2">
                    <span>{activeTab}</span>
-                   {data.length > 0 && activeTab !== 'Ajustes Generales' && activeTab !== 'Roles' && (
+                   {data.length > 0 && !['Ajustes Generales', 'Roles', 'ABM Roles', 'Cupos Vacaciones'].includes(activeTab) && (
                      <span className="text-xs bg-slate-200 text-slate-700 font-semibold px-2 py-0.5 rounded-full">
                        {filteredData.length} {filteredData.length === 1 ? 'registro' : 'registros'}
                      </span>
@@ -1179,7 +1462,7 @@ export default function Configuracion() {
                  <p className="text-xs text-slate-500 mt-0.5">Gestión y control de datos maestros para el sistema</p>
                </div>
 
-               {activeTab !== 'Ajustes Generales' && activeTab !== 'Roles' && (
+               {!['Ajustes Generales', 'Roles', 'ABM Roles', 'Cupos Vacaciones'].includes(activeTab) && (
                  <div className="flex flex-wrap items-center gap-2.5">
                    <button 
                      onClick={() => setIsPasting(!isPasting)}
@@ -1200,7 +1483,7 @@ export default function Configuracion() {
              </div>
 
              {/* Search and Filters Bar */}
-             {activeTab !== 'Ajustes Generales' && activeTab !== 'Roles' && (
+             {!['Ajustes Generales', 'Roles', 'ABM Roles', 'Cupos Vacaciones'].includes(activeTab) && (
                <div className="px-5 py-3 border-b border-slate-200 bg-white flex flex-col md:flex-row md:items-center justify-between gap-3">
                  
                  {/* Text Search Filter */}
@@ -1299,77 +1582,433 @@ export default function Configuracion() {
                  )}
                </div>
              )}
-             
-             {/* General Settings Tab */}
-             
-             {/* Roles Tab */}
-             {activeTab === 'Roles' ? (
-                <div className="p-8">
-                  <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-2xs mb-8">
-                    <div className="flex items-center space-x-2 mb-3">
-                      <Shield className="w-5 h-5 text-blue-600" />
-                      <h4 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Pantallas por Defecto</h4>
-                    </div>
-                    <p className="text-xs text-slate-500 mb-6">Selecciona la pantalla que le aparecerá por defecto a cada rol de usuario al iniciar sesión.</p>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {['Administrador', 'Administrativo', 'Diagramador', 'Garita', 'Planific-Mantenimiento', 'Mecanico', 'Conductor'].map(r => {
-                        const currentVal = roleLandings[r] || '';
-                        return (
-                          <div key={r} className="flex flex-col space-y-1.5 bg-slate-50 border border-slate-100 rounded-lg p-3.5">
-                            <span className="text-xs font-bold text-slate-700">{r}</span>
-                            <select
-                              value={currentVal}
-                              onChange={(e) => handleSaveLanding(r, e.target.value)}
-                              className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500/25 cursor-pointer"
-                            >
-                              <option value="">Por defecto del sistema...</option>
-                              {PATHS_OPTIONS.map(opt => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
 
-                  <h3 className="text-lg font-bold text-slate-800 mb-4">Gestión de Permisos por Rol</h3>
-                  <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-                        <tr>
-                          <th className="px-4 py-3">Rol</th>
-                          <th className="px-4 py-3">Pantalla</th>
-                          <th className="px-4 py-3 text-center">Acceso</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {['Administrador', 'Administrativo', 'Diagramador', 'Garita', 'Planific-Mantenimiento', 'Mecanico', 'Conductor'].map(r => (
-                          ['Garita', 'Objetos Perdidos', 'Registrar Firma', 'Diagramacion', 'Servicios Turísticos', 'Servicios', 'Mecanica Matutina', 'Checklist Salida', 'Durante Viaje', 'Despues de Viaje', 'Control Mecanico', 'Mis Controles', 'Configuracion', 'Reportes - Generales', 'Reportes - Presentacion', 'Reportes - Mecanica', 'Reportes - Operaciones', 'Auxilios', 'SGC Auxilios'].map(p => {
-                            const key = `${r}_${p}`;
-                            const rpRow = rolesPermisos.find(rp => rp.rol === r && rp.pantalla === p);
-                            const hasAccess = rpRow !== undefined ? Boolean(rpRow.acceso) : getDefaultPermiso(r, p);
-                            return (
-                              <tr key={key} className="hover:bg-slate-50">
-                                <td className="px-4 py-2 font-bold text-slate-700">{r}</td>
-                                <td className="px-4 py-2 text-slate-600">{p}</td>
-                                <td className="px-4 py-2 text-center">
-                                  <input 
-                                    type="checkbox" 
-                                    className="w-4 h-4 text-blue-600 rounded" 
-                                    checked={hasAccess}
-                                    onChange={() => handleTogglePermiso(r, p, hasAccess)}
-                                  />
-                                </td>
-                              </tr>
-                            );
-                          })
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+             {/* ABM Roles Tab */}
+             {activeTab === 'ABM Roles' ? (
+               <div className="p-6 space-y-6">
+                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-5">
+                   <h4 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+                     <Shield className="w-4 h-4 text-blue-600" />
+                     {editandoRol ? `Editando Rol: ${editandoRol.nombre}` : 'Crear Nuevo Rol del Sistema'}
+                   </h4>
+                   <form onSubmit={handleCrearOEditarRol} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                     <div className="md:col-span-4">
+                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Nombre del Rol *</label>
+                       <input
+                         type="text"
+                         required
+                         disabled={Boolean(editandoRol)}
+                         placeholder="Ej. Jefatura, Supervisor, RRHH..."
+                         value={nuevoRolNombre}
+                         onChange={(e) => setNuevoRolNombre(e.target.value)}
+                         className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs focus:border-blue-500 focus:outline-none disabled:bg-slate-100"
+                       />
+                     </div>
+                     <div className="md:col-span-5">
+                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Descripción</label>
+                       <input
+                         type="text"
+                         placeholder="Alcance o función del rol..."
+                         value={nuevoRolDesc}
+                         onChange={(e) => setNuevoRolDesc(e.target.value)}
+                         className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                       />
+                     </div>
+                     <div className="md:col-span-3 flex gap-2">
+                       <button
+                         type="submit"
+                         disabled={loading}
+                         className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 px-4 rounded-lg transition-colors cursor-pointer"
+                       >
+                         {editandoRol ? 'Actualizar' : 'Crear Rol'}
+                       </button>
+                       {editandoRol && (
+                         <button
+                           type="button"
+                           onClick={() => {
+                             setEditandoRol(null);
+                             setNuevoRolNombre('');
+                             setNuevoRolDesc('');
+                           }}
+                           className="bg-white border border-slate-300 text-slate-700 font-bold text-xs py-2 px-3 rounded-lg hover:bg-slate-100 cursor-pointer"
+                         >
+                           Cancelar
+                         </button>
+                       )}
+                     </div>
+                   </form>
+                 </div>
+
+                 <div className="border border-slate-200 rounded-xl overflow-hidden">
+                   <table className="w-full text-xs text-left">
+                     <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
+                       <tr>
+                         <th className="px-4 py-3">Rol</th>
+                         <th className="px-4 py-3">Descripción</th>
+                         <th className="px-4 py-3 text-center">Estado</th>
+                         <th className="px-4 py-3 text-right">Acciones</th>
+                       </tr>
+                     </thead>
+                     <tbody className="divide-y divide-slate-100">
+                       {rolesSistema.map((r: any) => (
+                         <tr key={r.nombre} className="hover:bg-slate-50">
+                           <td className="px-4 py-3 font-bold text-slate-800">{r.nombre}</td>
+                           <td className="px-4 py-3 text-slate-600">{r.descripcion || '-'}</td>
+                           <td className="px-4 py-3 text-center">
+                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                               r.estado === 'Activo' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
+                             }`}>
+                               {r.estado}
+                             </span>
+                           </td>
+                           <td className="px-4 py-3 text-right space-x-2">
+                             <button
+                               type="button"
+                               onClick={() => {
+                                 setEditandoRol(r);
+                                 setNuevoRolNombre(r.nombre);
+                                 setNuevoRolDesc(r.descripcion || '');
+                               }}
+                               className="text-blue-600 hover:underline font-bold cursor-pointer"
+                             >
+                               Editar
+                             </button>
+                             {r.nombre !== 'Administrador' && (
+                               <button
+                                 type="button"
+                                 onClick={() => handleToggleEstadoRol(r)}
+                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-bold cursor-pointer ${
+                                   r.estado === 'Activo'
+                                     ? 'bg-red-50 text-red-600 hover:bg-red-100'
+                                     : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                 }`}
+                               >
+                                 <Power className="w-3 h-3" />
+                                 {r.estado === 'Activo' ? 'Deshabilitar' : 'Habilitar'}
+                               </button>
+                             )}
+                           </td>
+                         </tr>
+                       ))}
+                     </tbody>
+                   </table>
+                 </div>
+               </div>
+
+             ) : activeTab === 'Roles' ? (
+                <div className="p-6">
+                  {(() => {
+                    const rolesEditables = rolesSistema.filter(r => r.nombre !== 'Administrador' && r.estado === 'Activo');
+                    const categorias = Array.from(new Set(ALL_PANTALLAS.map(p => p.categoria)));
+                    const activeRole = rolesEditables.some(r => r.nombre === selectedRolePermiso)
+                      ? selectedRolePermiso
+                      : (rolesEditables[0]?.nombre || '');
+
+                    const setAllForRole = (val: boolean) => {
+                      if (!activeRole) return;
+                      setRolesPermisos(prev => {
+                        let next = [...prev];
+                        ALL_PANTALLAS.forEach(p => {
+                          const idx = next.findIndex(rp => rp.rol === activeRole && rp.pantalla === p.key);
+                          if (idx >= 0) next[idx] = { ...next[idx], acceso: val };
+                          else next.push({ rol: activeRole, pantalla: p.key, acceso: val });
+                        });
+                        localStorage.setItem('app_roles_permisos', JSON.stringify(next));
+                        return next;
+                      });
+                    };
+
+                    return (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                        {/* Columna Izquierda: Selector de Rol y Pantalla por Defecto */}
+                        <div className="lg:col-span-4 space-y-4">
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-4">
+                            <div className="flex items-center space-x-2">
+                              <Shield className="w-5 h-5 text-blue-600" />
+                              <h4 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Seleccionar Rol</h4>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 mb-1.5">Rol del Sistema</label>
+                              <select
+                                value={activeRole}
+                                onChange={(e) => setSelectedRolePermiso(e.target.value)}
+                                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                              >
+                                {rolesEditables.map(r => (
+                                  <option key={r.nombre} value={r.nombre}>{r.nombre}</option>
+                                ))}
+                              </select>
+                              <p className="text-[11px] text-slate-500 mt-2">
+                                El rol <strong>Administrador</strong> no aparece aquí porque tiene acceso total a todas las pantallas por defecto.
+                              </p>
+                            </div>
+
+                            {activeRole && (
+                              <div className="pt-3 border-t border-slate-200">
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">Pantalla de Inicio por Defecto</label>
+                                <select
+                                  value={roleLandings[activeRole] || ''}
+                                  onChange={(e) => handleSaveLanding(activeRole, e.target.value)}
+                                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none cursor-pointer"
+                                >
+                                  <option value="">Por defecto del sistema...</option>
+                                  {PATHS_OPTIONS.map(opt => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Columna Derecha: Checklist de Todas las Pantallas para el Rol Seleccionado */}
+                        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                            <div>
+                              <h4 className="text-base font-bold text-slate-800">
+                                Pantallas Visibles para: <span className="text-blue-600">{activeRole || '-'}</span>
+                              </h4>
+                              <p className="text-xs text-slate-500">Marca con un check las pantallas a las que tendrá acceso este rol.</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setAllForRole(true)}
+                                className="px-2.5 py-1.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
+                              >
+                                Marcar Todas
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAllForRole(false)}
+                                className="px-2.5 py-1.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
+                              >
+                                Desmarcar Todas
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleSaveChanges}
+                                disabled={loading}
+                                className="px-3 py-1.5 text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50"
+                              >
+                                Guardar Permisos
+                              </button>
+                            </div>
+                          </div>
+
+                          {!activeRole ? (
+                            <p className="text-xs text-slate-400 py-8 text-center">No hay roles activos configurables.</p>
+                          ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {categorias.map(cat => (
+                                <div key={cat} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
+                                  <h5 className="text-[11px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+                                    {cat}
+                                  </h5>
+                                  <div className="space-y-2">
+                                    {ALL_PANTALLAS.filter(p => p.categoria === cat).map(p => {
+                                      const rpRow = rolesPermisos.find(rp => rp.rol === activeRole && rp.pantalla === p.key);
+                                      const hasAccess = rpRow !== undefined ? Boolean(rpRow.acceso) : getDefaultPermiso(activeRole, p.key);
+                                      return (
+                                        <label key={p.key} className="flex items-center justify-between p-2 bg-white border border-slate-200 rounded-lg hover:border-blue-300 cursor-pointer transition-colors">
+                                          <span className="text-xs font-semibold text-slate-700">{p.label}</span>
+                                          <input
+                                            type="checkbox"
+                                            className="w-4 h-4 text-blue-600 rounded cursor-pointer"
+                                            checked={hasAccess}
+                                            onChange={() => handleTogglePermiso(activeRole, p.key, hasAccess)}
+                                          />
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
+
+             ) : activeTab === 'Cupos Vacaciones' ? (
+               <div className="p-6 space-y-6">
+                 {(() => {
+                   const sectorAreasMap: Record<string, Set<string>> = {};
+                   SECTORES_PRINCIPALES.forEach(s => { sectorAreasMap[s] = new Set(); });
+
+                   sectoresAreas.forEach(sa => {
+                     const areaNombre = sa.nombre || sa.area;
+                     if (!areaNombre) return;
+                     if (!sectorAreasMap[sa.sector]) sectorAreasMap[sa.sector] = new Set();
+                     sectorAreasMap[sa.sector].add(areaNombre);
+                   });
+
+                   vacacionesConfig.forEach(vc => {
+                     if (!sectorAreasMap[vc.sector]) sectorAreasMap[vc.sector] = new Set();
+                     sectorAreasMap[vc.sector].add(vc.area || 'General');
+                   });
+
+                   personalPadron.forEach(p => {
+                     if (p.sector) {
+                       if (!sectorAreasMap[p.sector]) sectorAreasMap[p.sector] = new Set();
+                       sectorAreasMap[p.sector].add(p.area || 'General');
+                     }
+                   });
+
+                   const missingItems: { sector: string; area: string }[] = [];
+                   Object.entries(sectorAreasMap).forEach(([sector, areasSet]) => {
+                     if (areasSet.size === 0) {
+                       missingItems.push({ sector, area: 'Sin áreas definidas' });
+                     } else {
+                       areasSet.forEach(area => {
+                         const found = vacacionesConfig.find(vc => vc.sector === sector && (vc.area || 'General') === area);
+                         if (!found || found.cupo_maximo === null || found.cupo_maximo === undefined || Number(found.cupo_maximo) <= 0) {
+                           missingItems.push({ sector, area });
+                         }
+                       });
+                     }
+                   });
+
+                   return (
+                     <>
+                       {missingItems.length > 0 ? (
+                         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+                           <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                           <div className="text-xs text-amber-900 space-y-1">
+                             <p className="font-bold">Alerta Informativa: Sectores o Áreas sin configuración de cupo</p>
+                             <p>Los siguientes sectores/áreas aún no tienen un cupo máximo operativo configurado para vacaciones:</p>
+                             <div className="flex flex-wrap gap-1.5 pt-1">
+                               {missingItems.map((m, idx) => (
+                                 <span key={idx} className="px-2 py-0.5 bg-white border border-amber-300 rounded font-bold text-[10px] text-amber-800">
+                                   {m.sector} — {m.area}
+                                 </span>
+                               ))}
+                             </div>
+                           </div>
+                         </div>
+                       ) : (
+                         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs text-emerald-800 font-bold">
+                           <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+                           <span>Todos los sectores y sus áreas tienen configurado su cupo máximo de vacaciones.</span>
+                         </div>
+                       )}
+
+                       <form onSubmit={handleAgregarArea} className="bg-slate-50 border border-slate-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                         <div className="md:col-span-4">
+                           <label className="block text-[11px] font-bold text-slate-600 mb-1">Sector *</label>
+                           <select
+                             value={nuevaAreaSector}
+                             onChange={(e) => setNuevaAreaSector(e.target.value)}
+                             className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold focus:outline-none focus:border-blue-500"
+                           >
+                             {SECTORES_PRINCIPALES.map(s => (
+                               <option key={s} value={s}>{s}</option>
+                             ))}
+                           </select>
+                         </div>
+                         <div className="md:col-span-4">
+                           <label className="block text-[11px] font-bold text-slate-600 mb-1">Nueva Área dentro del Sector *</label>
+                           <input
+                             type="text"
+                             required
+                             placeholder="Ej. Larga Distancia, Pañol, Tesorería..."
+                             value={nuevaAreaNombre}
+                             onChange={(e) => setNuevaAreaNombre(e.target.value)}
+                             className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-blue-500"
+                           />
+                         </div>
+                         <div className="md:col-span-2">
+                           <label className="block text-[11px] font-bold text-slate-600 mb-1">Cupo Máximo *</label>
+                           <input
+                             type="number"
+                             min="1"
+                             required
+                             value={nuevaAreaCupo}
+                             onChange={(e) => setNuevaAreaCupo(e.target.value)}
+                             className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold focus:outline-none focus:border-blue-500"
+                           />
+                         </div>
+                         <div className="md:col-span-2">
+                           <button
+                             type="submit"
+                             disabled={loading}
+                             className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                           >
+                             <Plus className="w-4 h-4" /> Agregar Área
+                           </button>
+                         </div>
+                       </form>
+
+                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                         {Object.entries(sectorAreasMap).map(([sector, areasSet]) => {
+                           const areasList = Array.from(areasSet).sort();
+                           return (
+                             <div key={sector} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                               <div className="bg-slate-800 text-white px-4 py-3 flex items-center justify-between">
+                                 <span className="text-xs font-black tracking-wider flex items-center gap-2">
+                                   <Layers className="w-4 h-4 text-blue-400" /> {sector}
+                                 </span>
+                                 <span className="text-[10px] bg-slate-700 px-2 py-0.5 rounded-full font-bold">
+                                   {areasList.length} {areasList.length === 1 ? 'área' : 'áreas'}
+                                 </span>
+                               </div>
+                               <div className="divide-y divide-slate-100">
+                                 {areasList.length === 0 ? (
+                                   <div className="p-4 text-xs text-amber-700 bg-amber-50/50 font-semibold">
+                                     Sin áreas configuradas para este sector.
+                                   </div>
+                                 ) : (
+                                   areasList.map(area => {
+                                     const key = `${sector}__${area}`;
+                                     const valStr = cupoEdits[key] ?? '';
+                                     const isMissing = !valStr || Number(valStr) <= 0;
+                                     return (
+                                       <div key={area} className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50">
+                                         <div className="min-w-0">
+                                           <p className="text-xs font-bold text-slate-800 truncate">{area}</p>
+                                           {isMissing && (
+                                             <span className="text-[10px] text-amber-600 font-bold flex items-center gap-1">
+                                               <AlertTriangle className="w-3 h-3" /> Sin cupo configurado
+                                             </span>
+                                           )}
+                                         </div>
+                                         <div className="flex items-center gap-2 flex-shrink-0">
+                                           <span className="text-[10px] text-slate-400 font-bold uppercase">Cupo:</span>
+                                           <input
+                                             type="number"
+                                             min="0"
+                                             value={valStr}
+                                             onChange={(e) => setCupoEdits(prev => ({ ...prev, [key]: e.target.value }))}
+                                             placeholder="0"
+                                             className={`w-16 text-center border rounded-lg px-2 py-1 text-xs font-black focus:outline-none ${
+                                               isMissing ? 'border-amber-300 bg-amber-50' : 'border-slate-300 bg-white focus:border-blue-500'
+                                             }`}
+                                           />
+                                           <button
+                                             type="button"
+                                             onClick={() => handleGuardarCupoArea(sector, area)}
+                                             className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                                           >
+                                             <Save className="w-3 h-3" /> Guardar
+                                           </button>
+                                         </div>
+                                       </div>
+                                     );
+                                   })
+                                 )}
+                               </div>
+                             </div>
+                           );
+                         })}
+                       </div>
+                     </>
+                   );
+                 })()}
+               </div>
+
              ) : activeTab === 'Ajustes Generales' ? (
 
                 <div className="p-8 max-w-xl">

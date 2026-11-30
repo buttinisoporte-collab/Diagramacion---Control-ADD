@@ -6,7 +6,24 @@ export interface Usuario {
   id: string;
   usuario: string;
   nombre_apellido: string;
+  dni?: string;
   rol: string;
+}
+
+interface AuthContextType {
+  user: Usuario | null;
+  loading: boolean;
+  login: (user: Usuario) => void;
+  logout: () => void;
+  hasAccess: (pantalla: string) => boolean;
+}export interface Usuario {
+  id: string;
+  usuario: string;
+  nombre_apellido: string;
+  dni?: string;
+  rol: string;
+  sector?: string;
+  area?: string;
 }
 
 interface AuthContextType {
@@ -19,23 +36,29 @@ interface AuthContextType {
 
 export function getDefaultPermiso(rol: string, pantalla: string): boolean {
   if (rol === 'Administrador') return true;
+  if (rol === 'Jefatura') {
+    return ['Mis Vacaciones', 'Aprobacion Vacaciones', 'Registrar Firma'].includes(pantalla);
+  }
   if (rol === 'Administrativo') {
-    return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Reportes - Mecanica', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma', 'Mecanica Matutina', 'Control Mecanico', 'Configuracion'].includes(pantalla);
+    return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Reportes - Mecanica', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma', 'Mecanica Matutina', 'Diagramacion Lavadero', 'Control Mecanico', 'Configuracion', 'Mis Vacaciones', 'Aprobacion Vacaciones', 'Gestion RRHH Vacaciones', 'Reportes Vacaciones', 'Gestion Personal'].includes(pantalla);
   }
   if (rol === 'Diagramador') {
-    return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma'].includes(pantalla);
+    return ['Diagramacion', 'Garita', 'Reportes - Generales', 'Reportes - Operaciones', 'Auxilios', 'Servicios Turísticos', 'Seguimiento CRM', 'Servicios', 'Objetos Perdidos', 'Registrar Firma', 'Mis Vacaciones', 'Aprobacion Vacaciones'].includes(pantalla);
   }
   if (rol === 'Garita') {
-    return ['Garita', 'Checklist Salida', 'Despues de Viaje', 'Auxilios', 'Seguimiento CRM', 'Objetos Perdidos', 'Registrar Firma'].includes(pantalla);
+    return ['Garita', 'Checklist Salida', 'Despues de Viaje', 'Auxilios', 'Seguimiento CRM', 'Objetos Perdidos', 'Registrar Firma', 'Mis Vacaciones'].includes(pantalla);
   }
   if (rol === 'Planific-Mantenimiento') {
-    return ['Mecanica Matutina', 'Control Mecanico', 'Reportes - Mecanica', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma'].includes(pantalla);
+    return ['Mecanica Matutina', 'Diagramacion Lavadero', 'Control Mecanico', 'Reportes - Mecanica', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones', 'Aprobacion Vacaciones'].includes(pantalla);
+  }
+  if (rol === 'Lavadero') {
+    return ['Mis Vacaciones', 'Control Limpieza', 'Control Mecanico', 'Mis Controles', 'Reportes - Mecanica'].includes(pantalla);
   }
   if (rol === 'Mecanico') {
-    return ['Mecanica Matutina', 'Control Mecanico', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma'].includes(pantalla);
+    return ['Mecanica Matutina', 'Control Mecanico', 'Auxilios', 'Seguimiento CRM', 'Registrar Firma', 'Mis Vacaciones'].includes(pantalla);
   }
   if (rol === 'Conductor') {
-    return ['Checklist Salida', 'Durante Viaje', 'Despues de Viaje', 'Mis Controles', 'Auxilios', 'Comunicador', 'Registrar Firma'].includes(pantalla);
+    return ['Checklist Salida', 'Durante Viaje', 'Despues de Viaje', 'Mis Controles', 'Auxilios', 'Comunicador', 'Registrar Firma', 'Mis Vacaciones'].includes(pantalla);
   }
   return false;
 }
@@ -50,18 +73,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [permisos, setPermisos] = useState<any[]>([]);
 
-  // Fetch permissions when user changes
   useEffect(() => {
     async function fetchPermisos() {
       if (user) {
         let loaded: any[] = [];
         try {
           const local = localStorage.getItem('app_roles_permisos');
-          if (local) loaded = JSON.parse(local);
+          if (local) {
+            const parsed = JSON.parse(local);
+            if (Array.isArray(parsed)) {
+              loaded = parsed.filter((x: any) => x.rol === user.rol);
+            }
+          }
         } catch (e) {}
-        const { data } = await supabase.from('roles_permisos').select('*').eq('rol', user.rol);
-        if (data && data.length > 0) {
-          loaded = data;
+        if (supabase) {
+          const { data } = await supabase.from('roles_permisos').select('*').eq('rol', user.rol);
+          if (data && data.length > 0) {
+            loaded = data;
+          }
         }
         setPermisos(loaded);
       } else {
