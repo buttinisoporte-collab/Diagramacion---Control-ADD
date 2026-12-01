@@ -2,6 +2,7 @@ import Select from "react-select";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Header from '../components/Header';
 import { supabase } from '../lib/supabase';
+import { normalizeName } from '../lib/utils';
 import { 
   Upload,
   FileUp,
@@ -171,6 +172,7 @@ export default function Diagramacion() {
   const [conductores, setConductores] = useState<Conductor[]>([]);
   const [temporadas, setTemporadas] = useState<Temporada[]>([]);
   const [feriados, setFeriados] = useState<any[]>([]);
+  const [vacaciones, setVacaciones] = useState<any[]>([]);
   
   // Assignments map: Key = cod_turno
   const [assignments, setAssignments] = useState<Record<string, Assignment>>({});
@@ -279,14 +281,19 @@ export default function Diagramacion() {
           loadedFlota = localFlota ? JSON.parse(localFlota) : DEFAULT_FLOTA;
         }
 
-        // 3. Fetch Conductores
+        // 3. Fetch Conductores (nomina_trafico / nomina_conductores)
         let loadedConductores: Conductor[] = [];
         if (supabase) {
-          const { data: condRes } = await supabase.from('nomina_trafico').select('*');
-          if (condRes && condRes.length > 0) loadedConductores = condRes;
+          const { data: trafRes, error: trafErr } = await supabase.from('nomina_trafico').select('*');
+          if (!trafErr && trafRes && trafRes.length > 0) {
+            loadedConductores = trafRes;
+          } else {
+            const { data: condRes } = await supabase.from('nomina_conductores').select('*');
+            if (condRes && condRes.length > 0) loadedConductores = condRes;
+          }
         }
         if (loadedConductores.length === 0) {
-          const localCond = localStorage.getItem('ext_store_nomina_trafico');
+          const localCond = localStorage.getItem('ext_store_nomina_conductores');
           loadedConductores = localCond ? JSON.parse(localCond) : DEFAULT_CONDUCTORES;
         }
 
@@ -311,7 +318,18 @@ export default function Diagramacion() {
           loadedTemporadas = DEFAULT_TEMPORADAS;
         }
 
+        // 5. Fetch Vacaciones Aprobadas
+        let loadedVacaciones: any[] = [];
+        if (supabase) {
+          const { data: vacRes } = await supabase
+            .from('vacaciones_solicitudes')
+            .select('legajo, apellido_nombre, fecha_inicio, fecha_fin')
+            .in('estado', ['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado']);
+          if (vacRes) loadedVacaciones = vacRes;
+        }
+
         if (isMounted) {
+          setVacaciones(loadedVacaciones);
           loadedTurnos.sort((a, b) => (a.cod_turno || '').localeCompare(b.cod_turno || '', undefined, { numeric: true }));
           setTurnos(loadedTurnos);
           setFlota(loadedFlota.sort((a, b) => (a.unidad || '').localeCompare(b.unidad || '')));
@@ -641,7 +659,28 @@ export default function Diagramacion() {
     }
   };
 
-  // Copy diagramación from another date
+  const isConductorOnVacation = (c: { legajo?: string; apellido_nombre?: string }, dateStr: string): boolean => {
+    const cNorm = normalizeName(c.apellido_nombre || '');
+    return vacaciones.some(v => {
+      if (v.fecha_inicio > dateStr || v.fecha_fin < dateStr) return false;
+      const matchLeg = Boolean(c.legajo && v.legajo && String(c.legajo).trim() === String(v.legajo).trim());
+      const matchNom = Boolean(cNorm && normalizeName(v.apellido_nombre || '') === cNorm);
+      return matchLeg || matchNom;
+    });
+  };
+
+  // Copy diagramación from another date (excluyendo personal en vacaciones)
+  const isConductorOnVacation = (c: { legajo?: string; apellido_nombre?: string }, dateStr: string): boolean => {
+    const cNorm = normalizeName(c.apellido_nombre || '');
+    return vacaciones.some(v => {
+      if (v.fecha_inicio > dateStr || v.fecha_fin < dateStr) return false;
+      const matchLeg = Boolean(c.legajo && v.legajo && String(c.legajo).trim() === String(v.legajo).trim());
+      const matchNom = Boolean(cNorm && normalizeName(v.apellido_nombre || '') === cNorm);
+      return matchLeg || matchNom;
+    });
+  };
+
+  // Copy diagramación from another date (excluyendo personal en vacaciones)
   const handleCopyFromDate = () => {
     if (!copySourceDate) return;
     const sourceKey = `diagramacion_${copySourceDate}`;
@@ -655,11 +694,32 @@ export default function Diagramacion() {
     try {
       const parsed = JSON.parse(sourceData);
       const newAssignments: Record<string, Assignment> = {};
+      const omitidosVacaciones = new Set<string>();
 
       if (typeof parsed === 'object') {
         Object.entries(parsed).forEach(([cod, assign]: [string, any]) => {
+          let cp = assign.conductor_principal || '';
+          let cs = assign.conductor_secundario || '';
+
+          if (cp) {
+            const cObj = conductores.find(c => normalizeName(c.apellido_nombre) === normalizeName(cp)) || { apellido_nombre: cp };
+            if (isConductorOnVacation(cObj, selectedDate)) {
+              omitidosVacaciones.add(cp);
+              cp = '';
+            }
+          }
+          if (cs) {
+            const cObj2 = conductores.find(c => normalizeName(c.apellido_nombre) === normalizeName(cs)) || { apellido_nombre: cs };
+            if (isConductorOnVacation(cObj2, selectedDate)) {
+              omitidosVacaciones.add(cs);
+              cs = '';
+            }
+          }
+
           newAssignments[cod] = {
             ...assign,
+            conductor_principal: cp,
+            conductor_secundario: cs,
             fecha: selectedDate
           };
         });
@@ -667,7 +727,11 @@ export default function Diagramacion() {
 
       setAssignments(newAssignments);
       setIsCopyModalOpen(false);
-      showToast('success', `Diagramación copiada exitosamente desde ${formatDateSpanish(copySourceDate)}.`);
+      if (omitidosVacaciones.size > 0) {
+        showToast('info', `Copiado. Se omitieron por estar de vacaciones: ${Array.from(omitidosVacaciones).join(', ')}.`);
+      } else {
+        showToast('success', `Diagramación copiada exitosamente desde ${formatDateSpanish(copySourceDate)}.`);
+      }
     } catch (e) {
       showToast('error', 'Error al leer la diagramación de la fecha origen.');
     }
@@ -1032,7 +1096,14 @@ export default function Diagramacion() {
               (c.legajo && c.legajo.toLowerCase() === driver1Val.toLowerCase()) ||
               c.apellido_nombre.toLowerCase().includes(driver1Val.toLowerCase())
             );
-            if (foundC1) matchedDriver1 = foundC1.apellido_nombre;
+            if (foundC1) {
+              if (isConductorOnVacation(foundC1, selectedDate)) {
+                alert(`⚠️ Atención: El conductor ${foundC1.apellido_nombre} se encuentra de vacaciones el ${selectedDate}. Se omitirá su asignación en el turno ${codeKey}.`);
+                matchedDriver1 = '';
+              } else {
+                matchedDriver1 = foundC1.apellido_nombre;
+              }
+            }
           }
 
           let matchedDriver2 = driver2Val;
@@ -1042,7 +1113,14 @@ export default function Diagramacion() {
               (c.legajo && c.legajo.toLowerCase() === driver2Val.toLowerCase()) ||
               c.apellido_nombre.toLowerCase().includes(driver2Val.toLowerCase())
             );
-            if (foundC2) matchedDriver2 = foundC2.apellido_nombre;
+            if (foundC2) {
+              if (isConductorOnVacation(foundC2, selectedDate)) {
+                alert(`⚠️ Atención: El 2do conductor / auxiliar ${foundC2.apellido_nombre} se encuentra de vacaciones el ${selectedDate}. Se omitirá su asignación en el turno ${codeKey}.`);
+                matchedDriver2 = '';
+              } else {
+                matchedDriver2 = foundC2.apellido_nombre;
+              }
+            }
           }
 
           newAssignments[codeKey] = {
@@ -1512,49 +1590,63 @@ export default function Diagramacion() {
                         </td>
                         {/* Conductor Principal Dropdown */}
                         <td className="py-2.5 px-4 min-w-[280px]">
-                          <Select
-                            value={assign.conductor_principal ? { value: assign.conductor_principal, label: assign.conductor_principal } : null}
-                            onChange={(option) => handleAssignmentChange(t.cod_turno, 'conductor_principal', option ? option.value : '')}
-                            options={conductores.map(c => ({ value: c.apellido_nombre, label: `${c.apellido_nombre} ${c.legajo ? '(' + c.legajo + ')' : ''}` }))}
-                            isClearable
-                            placeholder="-- Conductor --"
-                            menuPortalTarget={document.body}
-                            styles={{
-                              control: (base) => ({
-                                ...base,
-                                minHeight: '32px',
-                                fontSize: '12px',
-                                fontWeight: 'bold',
-                                borderColor: hasDriverConflict ? '#ef4444' : assign.conductor_principal ? '#6ee7b7' : '#cbd5e1',
-                                backgroundColor: hasDriverConflict ? '#fef2f2' : 'white'
-                              }),
-                              menuPortal: base => ({ ...base, zIndex: 9999 }),
-                              singleValue: (base) => ({ ...base, whiteSpace: 'normal' }),
-                              option: (base) => ({ ...base, fontSize: '12px' })
-                            }}
-                          />
+                          {(() => {
+                            const opcionesConductores = conductores
+                              .filter(c => !isConductorOnVacation(c, selectedDate))
+                              .map(c => ({ value: c.apellido_nombre, label: `${c.apellido_nombre} ${c.legajo ? '(' + c.legajo + ')' : ''}` }));
+                            return (
+                              <Select
+                                value={assign.conductor_principal ? { value: assign.conductor_principal, label: assign.conductor_principal } : null}
+                                onChange={(option) => handleAssignmentChange(t.cod_turno, 'conductor_principal', option ? option.value : '')}
+                                options={opcionesConductores}
+                                isClearable
+                                placeholder="-- Conductor --"
+                                menuPortalTarget={document.body}
+                                styles={{
+                                  control: (base) => ({
+                                    ...base,
+                                    minHeight: '32px',
+                                    fontSize: '12px',
+                                    fontWeight: 'bold',
+                                    borderColor: hasDriverConflict ? '#ef4444' : assign.conductor_principal ? '#6ee7b7' : '#cbd5e1',
+                                    backgroundColor: hasDriverConflict ? '#fef2f2' : 'white'
+                                  }),
+                                  menuPortal: base => ({ ...base, zIndex: 9999 }),
+                                  singleValue: (base) => ({ ...base, whiteSpace: 'normal' }),
+                                  option: (base) => ({ ...base, fontSize: '12px' })
+                                }}
+                              />
+                            );
+                          })()}
                         </td>
                         {/* 2do Conductor / Auxiliar */}
                         <td className="py-2.5 px-4 min-w-[280px]">
-                          <Select
-                            value={assign.conductor_secundario ? { value: assign.conductor_secundario, label: assign.conductor_secundario } : null}
-                            onChange={(option) => handleAssignmentChange(t.cod_turno, 'conductor_secundario', option ? option.value : '')}
-                            options={conductores.map(c => ({ value: c.apellido_nombre, label: `${c.apellido_nombre} ${c.legajo ? '(' + c.legajo + ')' : ''}` }))}
-                            isClearable
-                            placeholder="-- Opcional --"
-                            menuPortalTarget={document.body}
-                            styles={{
-                              control: (base) => ({
-                                ...base,
-                                minHeight: '32px',
-                                fontSize: '12px',
-                                borderColor: '#cbd5e1'
-                              }),
-                              menuPortal: base => ({ ...base, zIndex: 9999 }),
-                              singleValue: (base) => ({ ...base, whiteSpace: 'normal' }),
-                              option: (base) => ({ ...base, fontSize: '12px' })
-                            }}
-                          />
+                          {(() => {
+                            const opcionesConductores = conductores
+                              .filter(c => !isConductorOnVacation(c, selectedDate))
+                              .map(c => ({ value: c.apellido_nombre, label: `${c.apellido_nombre} ${c.legajo ? '(' + c.legajo + ')' : ''}` }));
+                            return (
+                              <Select
+                                value={assign.conductor_secundario ? { value: assign.conductor_secundario, label: assign.conductor_secundario } : null}
+                                onChange={(option) => handleAssignmentChange(t.cod_turno, 'conductor_secundario', option ? option.value : '')}
+                                options={opcionesConductores}
+                                isClearable
+                                placeholder="-- Opcional --"
+                                menuPortalTarget={document.body}
+                                styles={{
+                                  control: (base) => ({
+                                    ...base,
+                                    minHeight: '32px',
+                                    fontSize: '12px',
+                                    borderColor: '#cbd5e1'
+                                  }),
+                                  menuPortal: base => ({ ...base, zIndex: 9999 }),
+                                  singleValue: (base) => ({ ...base, whiteSpace: 'normal' }),
+                                  option: (base) => ({ ...base, fontSize: '12px' })
+                                }}
+                              />
+                            );
+                          })()}
                         </td>
                         {/* Observaciones */}
                         <td className="py-2.5 px-4">

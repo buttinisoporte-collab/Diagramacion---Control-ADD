@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import Header from '../components/Header';
 import { supabase } from '../lib/supabase';
 import Select from 'react-select';
+import { normalizeName } from '../lib/utils';
 import { 
   Plus, 
   Edit2, 
@@ -48,6 +49,7 @@ export default function ServiciosTuristicos() {
   const [flotaList, setFlotaList] = useState<any[]>([]);
   const [conductoresList, setConductoresList] = useState<any[]>([]);
   const [diagramacionesList, setDiagramacionesList] = useState<any[]>([]);
+  const [vacacionesList, setVacacionesList] = useState<any[]>([]);
 
   // Search & Filter state for the current day's list
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -110,14 +112,19 @@ export default function ServiciosTuristicos() {
       }
       setFlotaList(loadedFlota);
 
-      // 2. Drivers
+      // 2. Drivers (nomina_trafico / nomina_conductores)
       let loadedCond = [];
       if (supabase) {
-        const { data } = await supabase.from('nomina_trafico').select('*');
-        if (data && data.length > 0) loadedCond = data;
+        const { data: trafData, error: trafErr } = await supabase.from('nomina_trafico').select('*');
+        if (!trafErr && trafData && trafData.length > 0) {
+          loadedCond = trafData;
+        } else {
+          const { data } = await supabase.from('nomina_conductores').select('*');
+          if (data && data.length > 0) loadedCond = data;
+        }
       }
       if (loadedCond.length === 0) {
-        const local = localStorage.getItem('ext_store_nomina_trafico');
+        const local = localStorage.getItem('ext_store_nomina_conductores');
         if (local) loadedCond = JSON.parse(local);
       }
       setConductoresList(loadedCond);
@@ -133,6 +140,17 @@ export default function ServiciosTuristicos() {
         if (local) loadedDiag = JSON.parse(local);
       }
       setDiagramacionesList(loadedDiag);
+
+      // 4. Vacaciones aprobadas/archivadas
+      let loadedVac: any[] = [];
+      if (supabase) {
+        const { data: vacData } = await supabase
+          .from('vacaciones_solicitudes')
+          .select('legajo, apellido_nombre, fecha_inicio, fecha_fin')
+          .in('estado', ['Aprobado_Sector', 'Aprobado_Empleado', 'Impreso', 'Archivado', 'Liquidado']);
+        if (vacData) loadedVac = vacData;
+      }
+      setVacacionesList(loadedVac);
 
     } catch (e) {
       console.error('Error loading master data for Servicios Turísticos:', e);
@@ -294,12 +312,19 @@ export default function ServiciosTuristicos() {
       showStatus('error', 'Debe asignar una unidad.');
       return;
     }
-    if (!selectedConductor) {
+   if (!selectedConductor) {
       showStatus('error', 'Debe asignar un conductor.');
       return;
     }
 
+    const condObj = conductoresList.find(c => normalizeName(c.apellido_nombre) === normalizeName(selectedConductor.value)) || { apellido_nombre: selectedConductor.value };
+    if (isConductorEnVacaciones(condObj, fecha, fechaLlegada || fecha)) {
+      showStatus('error', `El conductor ${selectedConductor.value} se encuentra de vacaciones en las fechas del viaje.`);
+      return;
+    }
+
     setIsSaving(true);
+
     const payload: Omit<ServicioTuristico, 'id'> & { id?: string } = {
       fecha,
       destino: destino.trim(),
@@ -423,14 +448,23 @@ export default function ServiciosTuristicos() {
     try {
       const clonedServices: ServicioTuristico[] = [];
       
+      const omitidosPorVacaciones: string[] = [];
       for (const src of servicios) {
+        let condClon = src.conductor;
+        if (condClon) {
+          const condObj = conductoresList.find(c => normalizeName(c.apellido_nombre) === normalizeName(condClon)) || { apellido_nombre: condClon };
+          if (isConductorEnVacaciones(condObj, targetCloneDate)) {
+            omitidosPorVacaciones.push(condClon);
+            condClon = '';
+          }
+        }
         const payload = {
           fecha: targetCloneDate,
           destino: src.destino,
           hora_salida: src.hora_salida,
           hora_regreso: src.hora_regreso,
           unidad: src.unidad,
-          conductor: src.conductor,
+          conductor: condClon,
           empresa: 'Italo Buttini',
           observaciones: src.observaciones
         };
@@ -461,7 +495,15 @@ export default function ServiciosTuristicos() {
       const list: ServicioTuristico[] = local ? JSON.parse(local) : [];
       localStorage.setItem('app_servicios_turisticos', JSON.stringify([...clonedServices, ...list]));
 
-      showStatus('success', `Se copiaron con éxito ${clonedServices.length} servicios para el día ${targetCloneDate}.`);
+      if (omitidosPorVacaciones.length > 0) {
+        showStatus('warning', `Se copiaron ${clonedServices.length} servicios al ${targetCloneDate}, pero se dejó sin asignar a quienes están de vacaciones ese día: ${omitidosPorVacaciones.join(', ')}.`);
+      } else {
+        if (omitidosPorVacaciones.length > 0) {
+        showStatus('warning', `Se copiaron ${clonedServices.length} servicios al ${targetCloneDate}, pero se dejó sin asignar a quienes están de vacaciones ese día: ${omitidosPorVacaciones.join(', ')}.`);
+      } else {
+        showStatus('success', `Se copiaron con éxito ${clonedServices.length} servicios para el día ${targetCloneDate}.`);
+      }
+      }
       
       // If user wants to switch view to the target clone date:
       if (confirm(`¿Desea ir a la fecha ${targetCloneDate} para ver los servicios copiados?`)) {
@@ -494,10 +536,23 @@ export default function ServiciosTuristicos() {
     label: `${item.unidad} (${item.patente || 'Sin Patente'}) - ${item.empresa || 'S/D'}`
   }));
 
-  const formattedConductorOptions = conductoresList.map(item => ({
-    value: item.apellido_nombre,
-    label: `${item.apellido_nombre} (${item.empresa || 'S/D'})`
-  }));
+  const isConductorEnVacaciones = (item: any, inicio: string, fin?: string): boolean => {
+    const endCheck = fin && fin >= inicio ? fin : inicio;
+    const nomNorm = normalizeName(item.apellido_nombre || '');
+    return vacacionesList.some(v => {
+      if (v.fecha_inicio > endCheck || v.fecha_fin < inicio) return false;
+      const matchLeg = Boolean(item.legajo && v.legajo && String(item.legajo).trim() === String(v.legajo).trim());
+      const matchNom = Boolean(nomNorm && normalizeName(v.apellido_nombre || '') === nomNorm);
+      return matchLeg || matchNom;
+    });
+  };
+
+  const formattedConductorOptions = conductoresList
+    .filter(item => !isConductorEnVacaciones(item, fecha, fechaLlegada || fecha))
+    .map(item => ({
+      value: item.apellido_nombre,
+      label: `${item.apellido_nombre} (${item.empresa || 'S/D'})`
+    }));
 
   // Filtering list logic
   const filteredServicios = servicios.filter(s => {
