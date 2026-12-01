@@ -670,17 +670,6 @@ export default function Diagramacion() {
   };
 
   // Copy diagramación from another date (excluyendo personal en vacaciones)
-  const isConductorOnVacation = (c: { legajo?: string; apellido_nombre?: string }, dateStr: string): boolean => {
-    const cNorm = normalizeName(c.apellido_nombre || '');
-    return vacaciones.some(v => {
-      if (v.fecha_inicio > dateStr || v.fecha_fin < dateStr) return false;
-      const matchLeg = Boolean(c.legajo && v.legajo && String(c.legajo).trim() === String(v.legajo).trim());
-      const matchNom = Boolean(cNorm && normalizeName(v.apellido_nombre || '') === cNorm);
-      return matchLeg || matchNom;
-    });
-  };
-
-  // Copy diagramación from another date (excluyendo personal en vacaciones)
   const handleCopyFromDate = () => {
     if (!copySourceDate) return;
     const sourceKey = `diagramacion_${copySourceDate}`;
